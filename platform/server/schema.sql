@@ -58,6 +58,7 @@ CREATE TABLE IF NOT EXISTS doctors (
   rating REAL NOT NULL DEFAULT 0 CHECK (rating >= 0 AND rating <= 5),
   days TEXT NOT NULL DEFAULT '',
   bio TEXT NOT NULL DEFAULT '',
+  image TEXT NOT NULL DEFAULT '',
   active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -112,6 +113,7 @@ CREATE TABLE IF NOT EXISTS medicines (
   strength TEXT NOT NULL DEFAULT '',
   company TEXT NOT NULL DEFAULT '',
   barcode TEXT UNIQUE,
+  image TEXT NOT NULL DEFAULT '',
   active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL

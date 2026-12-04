@@ -72,6 +72,9 @@ function validateDoctorInput(body, { partial = false } = {}) {
   if (!partial || body.bio !== undefined) {
     result.bio = cleanText(body.bio, 500);
   }
+  if (!partial || body.image !== undefined) {
+    result.image = cleanText(body.image, 500);
+  }
   return result;
 }
 
@@ -205,7 +208,7 @@ export const clinicRoutes = [
       const clinic = requireVerifiedClinic(db, user);
       const rows = db.prepare(
         `SELECT
-           d.id, d.name, d.specialty, d.fee, d.experience, d.rating, d.days, d.bio,
+           d.id, d.name, d.specialty, d.fee, d.experience, d.rating, d.days, d.bio, d.image,
            d.active, d.created_at AS createdAt, d.updated_at AS updatedAt,
            (SELECT COUNT(*) FROM doctor_slots s
              WHERE s.doctor_id = d.id AND s.status = 'open' AND s.slot_date >= date('now')) AS openSlots
@@ -227,8 +230,8 @@ export const clinicRoutes = [
       const at = nowIso();
       const result = db.prepare(
         `INSERT INTO doctors
-          (clinic_id, name, specialty, fee, experience, rating, days, bio, active, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, 0, ?, ?, 1, ?, ?)`,
+          (clinic_id, name, specialty, fee, experience, rating, days, bio, image, active, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, 1, ?, ?)`,
       ).run(
         clinic.id,
         data.name,
@@ -237,6 +240,7 @@ export const clinicRoutes = [
         data.experience,
         data.days || '',
         data.bio || '',
+        data.image || '',
         at,
         at,
       );
@@ -266,12 +270,13 @@ export const clinicRoutes = [
         experience: data.experience ?? doctor.experience,
         days: data.days ?? doctor.days,
         bio: data.bio ?? doctor.bio,
+        image: data.image ?? doctor.image,
         active: body.active === undefined ? doctor.active : (body.active ? 1 : 0),
       };
 
       db.prepare(
         `UPDATE doctors
-         SET name = ?, specialty = ?, fee = ?, experience = ?, days = ?, bio = ?, active = ?, updated_at = ?
+         SET name = ?, specialty = ?, fee = ?, experience = ?, days = ?, bio = ?, image = ?, active = ?, updated_at = ?
          WHERE id = ? AND clinic_id = ?`,
       ).run(
         next.name,
@@ -280,6 +285,7 @@ export const clinicRoutes = [
         next.experience,
         next.days,
         next.bio,
+        next.image,
         next.active,
         nowIso(),
         doctorId,

@@ -286,6 +286,7 @@ export function adminMedicineFormView({ medicine, mode }) {
         </div>
         <label class="field"><span>الشركة</span><input name="company" value="${escapeHtml(medicine?.company || '')}" /></label>
         <label class="field"><span>الباركود</span><input name="barcode" value="${escapeHtml(medicine?.barcode || '')}" /></label>
+        <label class="field"><span>صورة الدواء (رابط URL)</span><input name="image" type="url" value="${escapeHtml(medicine?.image || '')}" placeholder="https://…" /></label>
         <label class="check-row"><input type="checkbox" name="active" ${medicine ? (medicine.active ? 'checked' : '') : 'checked'} /><span>الدواء نشط ويظهر في الكتالوج</span></label>
         <button class="btn btn-primary" type="submit">${editing ? 'حفظ التعديلات' : 'إضافة الدواء'}</button>
       </form>

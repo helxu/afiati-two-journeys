@@ -22,6 +22,7 @@ function doctorList(db, { q, specialty, city }) {
        d.rating,
        d.days,
        d.bio,
+       d.image,
        c.id AS clinicId,
        c.name AS clinicName,
        c.city,
@@ -130,7 +131,7 @@ export const publicRoutes = [
       const cityValue = String(city);
       const { limit, offset } = parsePagination(url, { defaultLimit: 50, maxLimit: 100 });
       const medicines = db.prepare(
-        `SELECT id, name, generic, form, strength, company, barcode
+        `SELECT id, name, generic, form, strength, company, barcode, image
          FROM medicines
          WHERE active = 1
          ORDER BY name ASC`,
@@ -145,6 +146,7 @@ export const publicRoutes = [
           const prices = offers.map((offer) => Number(offer.price));
           return {
             ...medicine,
+            image: medicine.image || '',
             offers,
             offerCount: offers.length,
             minPrice: prices.length ? Math.min(...prices) : null,

@@ -988,6 +988,7 @@ async function handleSubmit(form, submitter) {
         experience: Number(fieldValue(formData, 'experience')),
         days: fieldValue(formData, 'days'),
         bio: fieldValue(formData, 'bio'),
+        image: fieldValue(formData, 'image'),
         active: formData.get('active') === 'on',
       };
       if (editing) {
@@ -1133,6 +1134,7 @@ async function handleSubmit(form, submitter) {
         strength: fieldValue(formData, 'strength'),
         company: fieldValue(formData, 'company'),
         barcode: fieldValue(formData, 'barcode'),
+        image: fieldValue(formData, 'image'),
         active: formData.get('active') === 'on',
       };
       if (editing) {

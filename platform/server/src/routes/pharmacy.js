@@ -239,6 +239,7 @@ export const pharmacyRoutes = [
            o.status,
            o.created_at AS createdAt,
            o.updated_at AS updatedAt,
+           m.image AS medicineImage,
            m.name AS medicineName,
            m.generic,
            m.form,
@@ -285,7 +286,7 @@ export const pharmacyRoutes = [
       audit(db, context, 'offer_create', 'offer', offerId, { medicineId, price, quantity });
       return send(201, {
         data: db.prepare(
-          `SELECT o.*, m.name AS medicineName, m.generic
+          `SELECT o.*, m.image AS medicineImage, m.name AS medicineName, m.generic
            FROM pharmacy_offers o JOIN medicines m ON m.id = o.medicine_id
            WHERE o.id = ?`,
         ).get(offerId),
@@ -323,7 +324,7 @@ export const pharmacyRoutes = [
       audit(db, context, 'offer_update', 'offer', offerId, { price, quantity });
       return send(200, {
         data: db.prepare(
-          `SELECT o.*, m.name AS medicineName, m.generic
+          `SELECT o.*, m.image AS medicineImage, m.name AS medicineName, m.generic
            FROM pharmacy_offers o JOIN medicines m ON m.id = o.medicine_id
            WHERE o.id = ?`,
         ).get(offerId),

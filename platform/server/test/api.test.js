@@ -82,6 +82,7 @@ test('منصة عافيتي — تدفق API كامل', { concurrency: false }, 
     const detail = await api(`/api/public/doctors/${doctors.body.data[0].id}`);
     assert.equal(detail.status, 200);
     assert.ok(Array.isArray(detail.body.data.slots));
+    assert.equal(typeof detail.body.data.image, 'string');
 
     const cityMedicines = await api('/api/public/medicines?city=عدن');
     assert.equal(cityMedicines.status, 200);
@@ -110,6 +111,8 @@ test('منصة عافيتي — تدفق API كامل', { concurrency: false }, 
         assert.equal(typeof offer.pharmacyId, 'number');
         assert.equal(typeof offer.pharmacyName, 'string');
         assert.ok(offer.pharmacyName.length > 0);
+        assert.equal(typeof offer.medicineId, 'number');
+        assert.equal(typeof offer.medicineImage, 'string');
         assert.equal(typeof offer.city, 'string');
         assert.equal(typeof offer.area, 'string');
       }
@@ -233,11 +236,13 @@ test('منصة عافيتي — تدفق API كامل', { concurrency: false }, 
         experience: 5,
         days: 'السبت – الخميس',
         bio: 'طبيب تجريبي بعد التحقق.',
+        image: 'https://example.com/doctor.png',
       },
     });
     assert.equal(doctor.status, 201);
     registered.doctor = doctor.body.data;
     assert.equal(doctor.body.data.active, 1);
+    assert.equal(doctor.body.data.image, 'https://example.com/doctor.png');
 
     const search = await api('/api/public/doctors?q=اختبار التحقق');
     assert.equal(search.status, 200);
@@ -591,9 +596,11 @@ test('منصة عافيتي — تدفق API كامل', { concurrency: false }, 
         strength: '10 مج',
         company: 'شركة اختبار',
         barcode,
+        image: 'https://example.com/medicine.png',
       },
     });
     assert.equal(createdMedicine.status, 201);
+    assert.equal(createdMedicine.body.data.image, 'https://example.com/medicine.png');
     const duplicateBarcode = await api('/api/admin/medicines', {
       method: 'POST',
       token: tokens.admin,
@@ -611,10 +618,11 @@ test('منصة عافيتي — تدفق API كامل', { concurrency: false }, 
     const updatedMedicine = await api(`/api/admin/medicines/${createdMedicine.body.data.id}`, {
       method: 'PATCH',
       token: tokens.admin,
-      body: { active: false },
+      body: { active: false, image: 'https://example.com/medicine-updated.png' },
     });
     assert.equal(updatedMedicine.status, 200);
     assert.equal(updatedMedicine.body.data.active, 0);
+    assert.equal(updatedMedicine.body.data.image, 'https://example.com/medicine-updated.png');
   });
 
   await t.test('إيقاف المستخدمين والمنشآت', async () => {

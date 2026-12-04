@@ -17,6 +17,18 @@ export function openDatabase({ dbPath, schemaPath }) {
 
   const schema = fs.readFileSync(schemaPath, 'utf8');
   db.exec(schema);
+
+  // ترحيل بسيط للقواعد الحالية حتى تُضيف حقول الصور الجديدة بدون إعادة إنشاء قاعدة البيانات.
+  const addMissingColumn = (table, column, definition) => {
+    const columns = db.prepare(`PRAGMA table_info(${table})`).all();
+    const exists = columns.some((entry) => entry.name === column);
+    if (!exists) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    }
+  };
+  addMissingColumn('doctors', 'image', "TEXT NOT NULL DEFAULT ''");
+  addMissingColumn('medicines', 'image', "TEXT NOT NULL DEFAULT ''");
+
   return db;
 }
 

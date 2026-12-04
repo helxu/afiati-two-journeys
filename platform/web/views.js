@@ -401,7 +401,9 @@ function doctorCard(doctor) {
   return `
     <article class="doctor-card">
       <div class="doctor-card-head">
-        <span class="doctor-avatar">${initials(doctor.name)}</span>
+        ${doctor.image
+          ? `<img class="doctor-avatar doctor-avatar-img" src="${escapeHtml(doctor.image)}" alt="${escapeHtml(doctor.name)}" />`
+          : `<span class="doctor-avatar">${initials(doctor.name)}</span>`}
         <div class="doctor-title">
           <h3>${escapeHtml(doctor.name)}</h3>
           <p>${escapeHtml(doctor.specialty)} · ${escapeHtml(doctor.clinicName)}</p>
@@ -457,7 +459,9 @@ export function doctorDetailView({ doctor }) {
     ${pageHead('مواعيد الطبيب', doctor.name, `${doctor.specialty} · ${doctor.clinicName}`, '<a class="btn btn-ghost" href="#/patient/doctors">رجوع للبحث</a>')}
     <div class="doctor-profile">
       <div class="profile-card">
-        <span class="doctor-avatar doctor-avatar-lg">${initials(doctor.name)}</span>
+        ${doctor.image
+          ? `<img class="doctor-avatar doctor-avatar-lg doctor-avatar-img" src="${escapeHtml(doctor.image)}" alt="${escapeHtml(doctor.name)}" />`
+          : `<span class="doctor-avatar doctor-avatar-lg">${initials(doctor.name)}</span>`}
         <div>
           <h2>${escapeHtml(doctor.name)}</h2>
           <p class="muted">${escapeHtml(doctor.specialty)} · خبرة ${escapeHtml(String(doctor.experience))} سنوات</p>
@@ -546,7 +550,9 @@ function medicineCard(medicine) {
   return `
     <article class="medicine-card">
       <div class="medicine-head">
-        <span class="medicine-icon" aria-hidden="true">💊</span>
+        ${medicine.image
+          ? `<img class="medicine-icon medicine-icon-img" src="${escapeHtml(medicine.image)}" alt="${escapeHtml(medicine.name)}" />`
+          : `<span class="medicine-icon" aria-hidden="true">💊</span>`}
         <div>
           <h3>${escapeHtml(medicine.name)}</h3>
           <p>${escapeHtml(medicine.generic)}</p>
@@ -585,7 +591,9 @@ export function medicineDetailView({ medicine }) {
   return `
     ${pageHead('تفاصيل الدواء', medicine.name, `${medicine.generic} · ${medicine.form || ''} ${medicine.strength || ''}`, '<a class="btn btn-ghost" href="#/patient/medicines">رجوع للبحث</a>')}
     <div class="medicine-detail-head">
-      <span class="medicine-icon medicine-icon-lg" aria-hidden="true">💊</span>
+      ${medicine.image
+        ? `<img class="medicine-icon medicine-icon-lg medicine-icon-img" src="${escapeHtml(medicine.image)}" alt="${escapeHtml(medicine.name)}" />`
+        : `<span class="medicine-icon medicine-icon-lg" aria-hidden="true">💊</span>`}
       <div>
         <h2>${escapeHtml(medicine.name)}</h2>
         <p class="muted">${escapeHtml([medicine.form, medicine.strength, medicine.company].filter(Boolean).join(' · '))}</p>

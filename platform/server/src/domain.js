@@ -195,6 +195,7 @@ export function offersForMedicine(db, medicineId) {
   return db.prepare(
     `SELECT
        o.id,
+       o.medicine_id AS medicineId,
        o.price,
        o.quantity,
        o.status,
@@ -203,9 +204,11 @@ export function offersForMedicine(db, medicineId) {
        p.name AS pharmacyName,
        p.city,
        p.area,
-       p.address AS pharmacyAddress
+       p.address AS pharmacyAddress,
+       m.image AS medicineImage
      FROM pharmacy_offers o
      JOIN pharmacies p ON p.id = o.pharmacy_id
+     JOIN medicines m ON m.id = o.medicine_id
      WHERE o.medicine_id = ?
        AND p.status = 'verified'
        AND o.status <> 'out_of_stock'
@@ -225,6 +228,7 @@ export function publicDoctorDetail(db, doctorId) {
        d.rating,
        d.days,
        d.bio,
+       d.image,
        c.id AS clinicId,
        c.name AS clinicName,
        c.city,
@@ -244,7 +248,7 @@ export function publicDoctorDetail(db, doctorId) {
 
 export function publicMedicineDetail(db, medicineId) {
   const medicine = db.prepare(
-    `SELECT id, name, generic, form, strength, company, barcode
+    `SELECT id, name, generic, form, strength, company, barcode, image
      FROM medicines
      WHERE id = ? AND active = 1`,
   ).get(medicineId);

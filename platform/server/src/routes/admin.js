@@ -501,7 +501,7 @@ export const adminRoutes = [
     handler({ db, url, send }) {
       const q = normalizeArabic(url.searchParams.get('q') || '');
       const rows = db.prepare(
-        `SELECT id, name, generic, form, strength, company, barcode, active,
+        `SELECT id, name, generic, form, strength, company, barcode, image, active,
                 created_at AS createdAt, updated_at AS updatedAt
          FROM medicines
          ORDER BY name ASC`,
@@ -526,6 +526,7 @@ export const adminRoutes = [
       const strength = cleanText(body.strength, 60);
       const company = cleanText(body.company, 120);
       const barcode = cleanText(body.barcode, 60) || null;
+      const image = cleanText(body.image, 500);
       assert(name.length >= 2, 400, 'VALIDATION', 'اسم الدواء مطلوب');
       assert(generic.length >= 2, 400, 'VALIDATION', 'المادة الفعالة مطلوبة');
       if (barcode) {
@@ -539,9 +540,9 @@ export const adminRoutes = [
       const at = nowIso();
       const result = db.prepare(
         `INSERT INTO medicines
-          (name, generic, form, strength, company, barcode, active, created_at, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`,
-      ).run(name, generic, form, strength, company, barcode, at, at);
+          (name, generic, form, strength, company, barcode, image, active, created_at, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`,
+      ).run(name, generic, form, strength, company, barcode, image, at, at);
       const id = Number(result.lastInsertRowid);
       audit(db, context, 'medicine_create', 'medicine', id, { name, generic });
       return send(201, {
@@ -564,6 +565,7 @@ export const adminRoutes = [
       const strength = body.strength === undefined ? medicine.strength : cleanText(body.strength, 60);
       const company = body.company === undefined ? medicine.company : cleanText(body.company, 120);
       const barcode = body.barcode === undefined ? medicine.barcode : (cleanText(body.barcode, 60) || null);
+      const image = body.image === undefined ? medicine.image : cleanText(body.image, 500);
       const active = body.active === undefined ? medicine.active : (body.active ? 1 : 0);
       assert(name.length >= 2, 400, 'VALIDATION', 'اسم الدواء مطلوب');
       if (barcode && barcode !== medicine.barcode) {
@@ -576,9 +578,9 @@ export const adminRoutes = [
       }
       db.prepare(
         `UPDATE medicines
-         SET name = ?, generic = ?, form = ?, strength = ?, company = ?, barcode = ?, active = ?, updated_at = ?
+         SET name = ?, generic = ?, form = ?, strength = ?, company = ?, barcode = ?, image = ?, active = ?, updated_at = ?
          WHERE id = ?`,
-      ).run(name, generic, form, strength, company, barcode, active, nowIso(), id);
+      ).run(name, generic, form, strength, company, barcode, image, active, nowIso(), id);
       audit(db, context, 'medicine_update', 'medicine', id, { active });
       return send(200, {
         data: db.prepare('SELECT * FROM medicines WHERE id = ?').get(id),

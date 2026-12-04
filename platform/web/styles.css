@@ -1062,6 +1062,20 @@ hr {
   font-size: 2rem;
 }
 
+.doctor-avatar-img,
+.doctor-avatar-lg.doctor-avatar-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.medicine-icon.medicine-icon-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
 .doctor-title {
   flex: 1;
   min-width: 0;

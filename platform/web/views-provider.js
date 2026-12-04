@@ -188,6 +188,7 @@ export function clinicDoctorFormView({ doctor, mode }) {
         </div>
         <label class="field"><span>أيام العمل</span><input name="days" value="${escapeHtml(doctor?.days || 'السبت – الخميس')}" /></label>
         <label class="field"><span>نبذة</span><textarea name="bio" rows="3" placeholder="مجالات الخبرة والمتابعة">${escapeHtml(doctor?.bio || '')}</textarea></label>
+        <label class="field"><span>صورة الطبيب (رابط URL)</span><input name="image" type="url" value="${escapeHtml(doctor?.image || '')}" placeholder="https://…" /></label>
         <label class="check-row"><input type="checkbox" name="active" ${doctor ? (doctor.active ? 'checked' : '') : 'checked'} /><span>الطبيب نشط ويظهر للمرضى</span></label>
         <button class="btn btn-primary" type="submit">${editing ? 'حفظ التعديلات' : 'إضافة الطبيب'}</button>
       </form>

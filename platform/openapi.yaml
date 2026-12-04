@@ -1077,6 +1077,7 @@ components:
         experience: { type: integer, minimum: 0, maximum: 80 }
         days: { type: string }
         bio: { type: string, maxLength: 500 }
+        image: { type: string, maxLength: 500 }
         active: { type: boolean }
     MedicineInput:
       type: object
@@ -1088,6 +1089,7 @@ components:
         strength: { type: string }
         company: { type: string }
         barcode: { type: [string, 'null'] }
+        image: { type: string, maxLength: 500 }
         active: { type: boolean }
     PublicMeta:
       type: object
@@ -1114,7 +1116,7 @@ components:
         status: { type: string, enum: [open, booked, closed] }
     PublicDoctorBase:
       type: object
-      required: [id, name, specialty, fee, experience, rating, days, bio, city, area, clinicId, clinicName, clinicAddress]
+      required: [id, name, specialty, fee, experience, rating, days, bio, image, city, area, clinicId, clinicName, clinicAddress]
       properties:
         id: { type: integer }
         name: { type: string }
@@ -1124,6 +1126,7 @@ components:
         rating: { type: number, minimum: 0, maximum: 5 }
         days: { type: string }
         bio: { type: string }
+        image: { type: string, maxLength: 500 }
         clinicId: { type: integer }
         clinicName: { type: string }
         city: { type: string }
@@ -1149,9 +1152,10 @@ components:
               items: { $ref: '#/components/schemas/DoctorSlot' }
     PharmacyOffer:
       type: object
-      required: [id, price, quantity, status, updatedAt, pharmacyId, pharmacyName, city, area, pharmacyAddress]
+      required: [id, medicineId, price, quantity, status, updatedAt, pharmacyId, pharmacyName, city, area, pharmacyAddress, medicineImage]
       properties:
         id: { type: integer }
+        medicineId: { type: integer }
         price: { type: integer, minimum: 1 }
         quantity: { type: integer, minimum: 0 }
         status: { type: string, enum: [in_stock, low_stock, out_of_stock] }
@@ -1161,6 +1165,7 @@ components:
         city: { type: string }
         area: { type: string }
         pharmacyAddress: { type: string }
+        medicineImage: { type: string, maxLength: 500 }
     PublicPharmacySummary:
       type: object
       required: [id, name, city, area]
@@ -1171,7 +1176,7 @@ components:
         area: { type: string }
     PublicMedicine:
       type: object
-      required: [id, name, generic, form, strength, company, offers, minPrice, maxPrice, inStock]
+      required: [id, name, generic, form, strength, company, image, offers, minPrice, maxPrice, inStock]
       properties:
         id: { type: integer }
         name: { type: string }
@@ -1180,6 +1185,7 @@ components:
         strength: { type: string }
         company: { type: string }
         barcode: { type: [string, 'null'] }
+        image: { type: string, maxLength: 500 }
         offers:
           type: array
           items: { $ref: '#/components/schemas/PharmacyOffer' }
