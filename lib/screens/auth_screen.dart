@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../app_state.dart';
 import '../theme.dart';
+import '../widgets.dart';
 
 /// تسجيل دخول/إنشاء حساب المريض. الحجز الحقيقي يتطلب جلسة.
 class AuthScreen extends StatefulWidget {

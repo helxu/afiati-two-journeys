@@ -143,12 +143,12 @@ class _BookingsScreenState extends State<BookingsScreen> {
       },
     );
 
-    if (confirmed != true || !mounted) return;
+    if (!context.mounted || confirmed != true) return;
 
     setState(() => _cancelling.add(booking.id));
     try {
       await state.cancelBooking(booking.id);
-      if (!mounted) return;
+      if (!context.mounted) return;
       showAppSnackBar(
         context,
         message: booking.isServerBooking
@@ -158,14 +158,14 @@ class _BookingsScreenState extends State<BookingsScreen> {
         icon: Icons.event_busy_rounded,
       );
     } on ApiException catch (error) {
-      if (!mounted) return;
+      if (!context.mounted) return;
       showAppSnackBar(
         context,
         message: error.message,
         icon: Icons.error_outline_rounded,
       );
     } catch (_) {
-      if (!mounted) return;
+      if (!context.mounted) return;
       showAppSnackBar(
         context,
         message: 'تعذر إلغاء الحجز. تحقق من الشبكة ثم أعد المحاولة.',

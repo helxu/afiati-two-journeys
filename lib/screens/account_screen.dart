@@ -119,7 +119,7 @@ class AccountScreen extends StatelessWidget {
                       value: session.user.phone,
                     ),
                     const Divider(height: 20),
-                    _AccountRow(
+                    const _AccountRow(
                       icon: Icons.verified_user_outlined,
                       label: 'حالة الحساب',
                       value: 'نشط',
