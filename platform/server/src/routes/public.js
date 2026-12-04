@@ -145,6 +145,7 @@ export const publicRoutes = [
           const prices = offers.map((offer) => Number(offer.price));
           return {
             ...medicine,
+            offers,
             offerCount: offers.length,
             minPrice: prices.length ? Math.min(...prices) : null,
             maxPrice: prices.length ? Math.max(...prices) : null,
