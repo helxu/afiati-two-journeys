@@ -55,7 +55,7 @@ paths:
       summary: التخصصات والمدن المتاحة
       security: []
       responses:
-        '200': { $ref: '#/components/responses/OkEnvelope' }
+        '200': { $ref: '#/components/responses/PublicMetaEnvelope' }
   /api/public/doctors:
     get:
       tags: [Public]
@@ -68,7 +68,7 @@ paths:
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Offset'
       responses:
-        '200': { $ref: '#/components/responses/ListEnvelope' }
+        '200': { $ref: '#/components/responses/PublicDoctorListResponse' }
   /api/public/doctors/{id}:
     get:
       tags: [Public]
@@ -77,7 +77,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/Id'
       responses:
-        '200': { $ref: '#/components/responses/OkEnvelope' }
+        '200': { $ref: '#/components/responses/PublicDoctorEnvelope' }
         '404': { $ref: '#/components/responses/NotFound' }
   /api/public/medicines:
     get:
@@ -90,7 +90,7 @@ paths:
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Offset'
       responses:
-        '200': { $ref: '#/components/responses/ListEnvelope' }
+        '200': { $ref: '#/components/responses/PublicMedicineListResponse' }
   /api/public/medicines/{id}:
     get:
       tags: [Public]
@@ -99,7 +99,7 @@ paths:
       parameters:
         - $ref: '#/components/parameters/Id'
       responses:
-        '200': { $ref: '#/components/responses/OkEnvelope' }
+        '200': { $ref: '#/components/responses/PublicMedicineEnvelope' }
         '404': { $ref: '#/components/responses/NotFound' }
   /api/auth/register/patient:
     post:
@@ -892,6 +892,77 @@ components:
               limit: { type: integer }
               offset: { type: integer }
               requestId: { type: string }
+    PublicMetaEnvelope:
+      description: التخصصات والمدن المتاحة للفلاتر
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: { $ref: '#/components/schemas/PublicMeta' }
+              requestId: { type: string }
+    PublicDoctorListResponse:
+      description: صفحة من الأطباء الموثقين
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, total, limit, offset, filters]
+            properties:
+              data:
+                type: array
+                items: { $ref: '#/components/schemas/PublicDoctor' }
+              total: { type: integer }
+              limit: { type: integer }
+              offset: { type: integer }
+              filters:
+                type: object
+                properties:
+                  q: { type: string }
+                  specialty: { type: string }
+                  city: { type: string }
+              requestId: { type: string }
+    PublicDoctorEnvelope:
+      description: ملف طبيب كامل مع مواعيده
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: { $ref: '#/components/schemas/PublicDoctorDetail' }
+              requestId: { type: string }
+    PublicMedicineListResponse:
+      description: صفحة من الأدوية مع عروض الصيدليات
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data, total, limit, offset, filters]
+            properties:
+              data:
+                type: array
+                items: { $ref: '#/components/schemas/PublicMedicine' }
+              total: { type: integer }
+              limit: { type: integer }
+              offset: { type: integer }
+              filters:
+                type: object
+                properties:
+                  q: { type: string }
+                  city: { type: string }
+              requestId: { type: string }
+    PublicMedicineEnvelope:
+      description: تفاصيل دواء مع كل عروض الصيدليات المتاحة
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [data]
+            properties:
+              data: { $ref: '#/components/schemas/PublicMedicine' }
+              requestId: { type: string }
     AuthEnvelope:
       description: جلسة جديدة
       content:
@@ -1018,3 +1089,98 @@ components:
         company: { type: string }
         barcode: { type: [string, 'null'] }
         active: { type: boolean }
+    PublicMeta:
+      type: object
+      required: [specialties, cities, pharmacyCities]
+      properties:
+        specialties:
+          type: array
+          items: { type: string }
+        cities:
+          type: array
+          items: { type: string }
+        pharmacyCities:
+          type: array
+          items: { type: string }
+        demo: { type: boolean }
+        notice: { type: string }
+    DoctorSlot:
+      type: object
+      required: [id, slotDate, slotTime, status]
+      properties:
+        id: { type: integer }
+        slotDate: { type: string, format: date, example: '2026-12-05' }
+        slotTime: { type: string, example: '10:30' }
+        status: { type: string, enum: [open, booked, closed] }
+    PublicDoctor:
+      type: object
+      required: [id, name, specialty, fee, experience, rating, days, bio, city, area, clinicId, clinicName, clinicAddress, nextSlot, openSlotCount]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        specialty: { type: string }
+        fee: { type: integer, minimum: 0 }
+        experience: { type: integer, minimum: 0 }
+        rating: { type: number, minimum: 0, maximum: 5 }
+        days: { type: string }
+        bio: { type: string }
+        clinicId: { type: integer }
+        clinicName: { type: string }
+        city: { type: string }
+        area: { type: string }
+        clinicAddress: { type: string }
+        nextSlot: { oneOf: [{ $ref: '#/components/schemas/DoctorSlot' }, { type: 'null' }] }
+        openSlotCount: { type: integer, minimum: 0 }
+    PublicDoctorDetail:
+      allOf:
+        - $ref: '#/components/schemas/PublicDoctor'
+        - type: object
+          required: [clinicPhone, slots]
+          properties:
+            clinicPhone: { type: string }
+            slots:
+              type: array
+              items: { $ref: '#/components/schemas/DoctorSlot' }
+    PharmacyOffer:
+      type: object
+      required: [id, price, quantity, status, updatedAt, pharmacyId, pharmacyName, city, area, pharmacyAddress]
+      properties:
+        id: { type: integer }
+        price: { type: integer, minimum: 1 }
+        quantity: { type: integer, minimum: 0 }
+        status: { type: string, enum: [in_stock, low_stock, out_of_stock] }
+        updatedAt: { type: string, format: date-time }
+        pharmacyId: { type: integer }
+        pharmacyName: { type: string }
+        city: { type: string }
+        area: { type: string }
+        pharmacyAddress: { type: string }
+    PublicPharmacySummary:
+      type: object
+      required: [id, name, city, area]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        city: { type: string }
+        area: { type: string }
+    PublicMedicine:
+      type: object
+      required: [id, name, generic, form, strength, company, offers, minPrice, maxPrice, inStock]
+      properties:
+        id: { type: integer }
+        name: { type: string }
+        generic: { type: string }
+        form: { type: string }
+        strength: { type: string }
+        company: { type: string }
+        barcode: { type: [string, 'null'] }
+        offers:
+          type: array
+          items: { $ref: '#/components/schemas/PharmacyOffer' }
+        offerCount: { type: integer, minimum: 0 }
+        minPrice: { type: [integer, 'null'], minimum: 1 }
+        maxPrice: { type: [integer, 'null'], minimum: 1 }
+        inStock: { type: boolean }
+        pharmacies:
+          type: array
+          items: { $ref: '#/components/schemas/PublicPharmacySummary' }
