@@ -1,0 +1,1020 @@
+openapi: 3.1.0
+info:
+  title: Afiati Platform API
+  version: 1.0.0
+  description: |
+    واجهة منصة عافيتي التجريبية لرحلتي حجز الطبيب وطلب الدواء، مع لوحات العيادة والصيدلية والإدارة.
+
+    كل البيانات تجريبية. المصادقة عبر Bearer token. الاستجابات JSON.
+    راجع docs/API.md للتفاصيل والأمثلة.
+  contact:
+    name: Afiati Demo
+servers:
+  - url: http://127.0.0.1:9000
+    description: تشغيل محلي
+tags:
+  - name: Health
+    description: فحص الخدمة
+  - name: Public
+    description: بيانات عامة بلا مصادقة
+  - name: Auth
+    description: تسجيل ودخول وجلسات
+  - name: Patient
+    description: المريض
+  - name: Clinic
+    description: العيادة
+  - name: Pharmacy
+    description: الصيدلية
+  - name: Admin
+    description: الإدارة
+  - name: Notifications
+    description: إشعارات داخلية
+security:
+  - bearerAuth: []
+paths:
+  /api/health:
+    get:
+      tags: [Health]
+      summary: فحص صحة الخادم
+      security: []
+      responses:
+        '200':
+          description: الخادم يعمل
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: { type: boolean }
+                  service: { type: string }
+                  time: { type: string, format: date-time }
+                  demoMode: { type: boolean }
+  /api/public/meta:
+    get:
+      tags: [Public]
+      summary: التخصصات والمدن المتاحة
+      security: []
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+  /api/public/doctors:
+    get:
+      tags: [Public]
+      summary: بحث الأطباء الموثقين
+      security: []
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: specialty, in: query, schema: { type: string, default: الكل } }
+        - { name: city, in: query, schema: { type: string, default: الكل } }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200': { $ref: '#/components/responses/ListEnvelope' }
+  /api/public/doctors/{id}:
+    get:
+      tags: [Public]
+      summary: تفاصيل طبيب ومواعيده
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/public/medicines:
+    get:
+      tags: [Public]
+      summary: بحث الأدوية والصيدليات
+      security: []
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: city, in: query, schema: { type: string } }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200': { $ref: '#/components/responses/ListEnvelope' }
+  /api/public/medicines/{id}:
+    get:
+      tags: [Public]
+      summary: تفاصيل دواء وعروض الصيدليات
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/auth/register/patient:
+    post:
+      tags: [Auth]
+      summary: تسجيل مريض
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, phone, password]
+              properties:
+                name: { type: string, minLength: 2, maxLength: 80 }
+                phone: { type: string, example: '733333339' }
+                password: { type: string, minLength: 8, example: 'Patient#2026' }
+      responses:
+        '201': { $ref: '#/components/responses/AuthEnvelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/auth/register/provider:
+    post:
+      tags: [Auth]
+      summary: تسجيل عيادة أو صيدلية بانتظار التحقق
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProviderRegistration'
+      responses:
+        '201': { $ref: '#/components/responses/AuthEnvelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: تسجيل الدخول
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, password]
+              properties:
+                phone: { type: string }
+                password: { type: string }
+      responses:
+        '200': { $ref: '#/components/responses/AuthEnvelope' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+  /api/auth/logout:
+    post:
+      tags: [Auth]
+      summary: إبطال الجلسة الحالية
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/auth/me:
+    get:
+      tags: [Auth]
+      summary: المستخدم والمنشأة والإشعارات غير المقروءة
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/auth/change-password:
+    post:
+      tags: [Auth]
+      summary: تغيير كلمة المرور وإبطال الجلسات الأخرى
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, newPassword]
+              properties:
+                currentPassword: { type: string }
+                newPassword: { type: string }
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+  /api/patient/profile:
+    get:
+      tags: [Patient]
+      summary: ملف المريض
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    patch:
+      tags: [Patient]
+      summary: تعديل اسم المريض
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties:
+                name: { type: string, minLength: 2, maxLength: 80 }
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+  /api/patient/bookings:
+    get:
+      tags: [Patient]
+      summary: حجوزات المريض
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [pending, confirmed, rejected, cancelled, completed, no_show] } }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200': { $ref: '#/components/responses/ListEnvelope' }
+    post:
+      tags: [Patient]
+      summary: إنشاء حجز
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slotId, patientName, phone]
+              properties:
+                slotId: { type: integer, minimum: 1 }
+                patientName: { type: string, minLength: 3, maxLength: 80 }
+                phone: { type: string }
+                clientRequestId: { type: string, maxLength: 100 }
+      responses:
+        '201': { $ref: '#/components/responses/OkEnvelope' }
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/patient/bookings/{id}:
+    get:
+      tags: [Patient]
+      summary: تفاصيل حجز للمريض
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/patient/bookings/{id}/cancel:
+    post:
+      tags: [Patient]
+      summary: إلغاء حجز
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/patient/reservations:
+    get:
+      tags: [Patient]
+      summary: طلبات الدواء للمريض
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [pending, confirmed, ready, completed, rejected, cancelled, expired] } }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200': { $ref: '#/components/responses/ListEnvelope' }
+    post:
+      tags: [Patient]
+      summary: طلب دواء
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [offerId, quantity, patientName, phone]
+              properties:
+                offerId: { type: integer, minimum: 1 }
+                quantity: { type: integer, minimum: 1, maximum: 5 }
+                patientName: { type: string, minLength: 3, maxLength: 80 }
+                phone: { type: string }
+                note: { type: string, maxLength: 300 }
+                clientRequestId: { type: string, maxLength: 100 }
+      responses:
+        '201': { $ref: '#/components/responses/OkEnvelope' }
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/patient/reservations/{id}:
+    get:
+      tags: [Patient]
+      summary: تفاصيل طلب دواء
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+        '404': { $ref: '#/components/responses/NotFound' }
+  /api/patient/reservations/{id}/cancel:
+    post:
+      tags: [Patient]
+      summary: إلغاء طلب دواء وإعادة المخزون
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/clinic/profile:
+    get:
+      tags: [Clinic]
+      summary: ملف العيادة
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+    patch:
+      tags: [Clinic]
+      summary: تعديل ملف العيادة
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProviderProfile'
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+  /api/clinic/profile/resubmit:
+    post:
+      tags: [Clinic]
+      summary: إعادة إرسال طلب التحقق
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+  /api/clinic/stats:
+    get:
+      tags: [Clinic]
+      summary: إحصاءات العيادة
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/clinic/doctors:
+    get:
+      tags: [Clinic]
+      summary: أطباء العيادة
+      responses:
+        '200': { $ref: '#/components/responses/ListEnvelope' }
+    post:
+      tags: [Clinic]
+      summary: إضافة طبيب
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DoctorInput'
+      responses:
+        '201': { $ref: '#/components/responses/OkEnvelope' }
+  /api/clinic/doctors/{id}:
+    patch:
+      tags: [Clinic]
+      summary: تعديل طبيب
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DoctorInput'
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+    delete:
+      tags: [Clinic]
+      summary: إيقاف طبيب وإغلاق مواعيده
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+  /api/clinic/slots:
+    get:
+      tags: [Clinic]
+      summary: مواعيد طبيب
+      parameters:
+        - { name: doctorId, in: query, required: true, schema: { type: integer } }
+        - { name: date, in: query, schema: { type: string, format: date } }
+      responses:
+        '200': { $ref: '#/components/responses/ListEnvelope' }
+    post:
+      tags: [Clinic]
+      summary: إنشاء مواعيد
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [doctorId, date, times]
+              properties:
+                doctorId: { type: integer }
+                date: { type: string, format: date }
+                times:
+                  type: array
+                  items: { type: string, pattern: '^([01]\\d|2[0-3]):[0-5]\\d$' }
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+  /api/clinic/slots/{id}:
+    delete:
+      tags: [Clinic]
+      summary: حذف موعد متاح
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/clinic/bookings:
+    get:
+      tags: [Clinic]
+      summary: حجوزات العيادة
+      parameters:
+        - { name: status, in: query, schema: { type: string } }
+        - { name: doctorId, in: query, schema: { type: integer } }
+        - { name: date, in: query, schema: { type: string, format: date } }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200': { $ref: '#/components/responses/ListEnvelope' }
+  /api/clinic/bookings/{id}:
+    get:
+      tags: [Clinic]
+      summary: تفاصيل حجز ومواعيد بديلة
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+  /api/clinic/bookings/{id}/confirm:
+    post:
+      tags: [Clinic]
+      summary: تأكيد حجز
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+  /api/clinic/bookings/{id}/reject:
+    post:
+      tags: [Clinic]
+      summary: رفض حجز وإعادة الموعد
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 300 }
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+  /api/clinic/bookings/{id}/reschedule:
+    post:
+      tags: [Clinic]
+      summary: نقل حجز إلى موعد آخر
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [slotId]
+              properties:
+                slotId: { type: integer }
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+  /api/clinic/bookings/{id}/complete:
+    post:
+      tags: [Clinic]
+      summary: إكمال الزيارة
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+  /api/clinic/bookings/{id}/no-show:
+    post:
+      tags: [Clinic]
+      summary: تسجيل عدم حضور
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+  /api/clinic/bookings/{id}/note:
+    patch:
+      tags: [Clinic]
+      summary: ملاحظة داخلية
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                note: { type: string, maxLength: 500 }
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+  /api/pharmacy/profile:
+    get:
+      tags: [Pharmacy]
+      summary: ملف الصيدلية
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+    patch:
+      tags: [Pharmacy]
+      summary: تعديل ملف الصيدلية
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProviderProfile'
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+  /api/pharmacy/profile/resubmit:
+    post:
+      tags: [Pharmacy]
+      summary: إعادة إرسال طلب التحقق
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+  /api/pharmacy/stats:
+    get:
+      tags: [Pharmacy]
+      summary: إحصاءات الصيدلية
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+  /api/pharmacy/offers:
+    get:
+      tags: [Pharmacy]
+      summary: عروض الصيدلية
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+        - { name: status, in: query, schema: { type: string, enum: [in_stock, low_stock, out_of_stock] } }
+      responses:
+        '200': { $ref: '#/components/responses/ListEnvelope' }
+    post:
+      tags: [Pharmacy]
+      summary: إضافة عرض
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [medicineId, price, quantity]
+              properties:
+                medicineId: { type: integer }
+                price: { type: integer, minimum: 1 }
+                quantity: { type: integer, minimum: 0 }
+      responses:
+        '201': { $ref: '#/components/responses/OkEnvelope' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/pharmacy/offers/{id}:
+    patch:
+      tags: [Pharmacy]
+      summary: تعديل سعر/مخزون عرض
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                price: { type: integer, minimum: 1 }
+                quantity: { type: integer, minimum: 0 }
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+    delete:
+      tags: [Pharmacy]
+      summary: إيقاف عرض
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+  /api/pharmacy/reservations:
+    get:
+      tags: [Pharmacy]
+      summary: طلبات الصيدلية
+      parameters:
+        - { name: status, in: query, schema: { type: string } }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200': { $ref: '#/components/responses/ListEnvelope' }
+  /api/pharmacy/reservations/{id}:
+    get:
+      tags: [Pharmacy]
+      summary: تفاصيل طلب
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+  /api/pharmacy/reservations/{id}/confirm:
+    post:
+      tags: [Pharmacy]
+      summary: تأكيد طلب
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+  /api/pharmacy/reservations/{id}/ready:
+    post:
+      tags: [Pharmacy]
+      summary: تجهيز الطلب
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+  /api/pharmacy/reservations/{id}/complete:
+    post:
+      tags: [Pharmacy]
+      summary: تسجيل استلام الطلب
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+  /api/pharmacy/reservations/{id}/reject:
+    post:
+      tags: [Pharmacy]
+      summary: رفض طلب وإعادة المخزون
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 300 }
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+  /api/admin/stats:
+    get:
+      tags: [Admin]
+      summary: إحصاءات المنصة
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+  /api/admin/providers:
+    get:
+      tags: [Admin]
+      summary: المنشآت
+      parameters:
+        - { name: type, in: query, schema: { type: string, enum: [all, clinic, pharmacy] } }
+        - { name: status, in: query, schema: { type: string, enum: [pending, verified, rejected, suspended] } }
+        - { name: q, in: query, schema: { type: string } }
+      responses:
+        '200': { $ref: '#/components/responses/ListEnvelope' }
+  /api/admin/providers/{type}/{id}/verify:
+    post:
+      tags: [Admin]
+      summary: التحقق من منشأة
+      parameters:
+        - $ref: '#/components/parameters/ProviderType'
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+  /api/admin/providers/{type}/{id}/reject:
+    post:
+      tags: [Admin]
+      summary: رفض منشأة
+      parameters:
+        - $ref: '#/components/parameters/ProviderType'
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [reason]
+              properties:
+                reason: { type: string, maxLength: 300 }
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+  /api/admin/providers/{type}/{id}/suspend:
+    post:
+      tags: [Admin]
+      summary: إيقاف منشأة
+      parameters:
+        - $ref: '#/components/parameters/ProviderType'
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 300 }
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+  /api/admin/providers/{type}/{id}/restore:
+    post:
+      tags: [Admin]
+      summary: استعادة منشأة
+      parameters:
+        - $ref: '#/components/parameters/ProviderType'
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+  /api/admin/users:
+    get:
+      tags: [Admin]
+      summary: المستخدمون
+      parameters:
+        - { name: role, in: query, schema: { type: string, enum: [patient, clinic, pharmacy, admin] } }
+        - { name: status, in: query, schema: { type: string, enum: [active, suspended] } }
+        - { name: q, in: query, schema: { type: string } }
+      responses:
+        '200': { $ref: '#/components/responses/ListEnvelope' }
+  /api/admin/users/{id}/suspend:
+    post:
+      tags: [Admin]
+      summary: إيقاف مستخدم وإبطال جلساته
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                reason: { type: string, maxLength: 300 }
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+  /api/admin/users/{id}/reactivate:
+    post:
+      tags: [Admin]
+      summary: إعادة تفعيل مستخدم
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+  /api/admin/bookings:
+    get:
+      tags: [Admin]
+      summary: كل الحجوزات
+      parameters:
+        - { name: status, in: query, schema: { type: string } }
+        - { name: date, in: query, schema: { type: string, format: date } }
+        - { name: q, in: query, schema: { type: string } }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200': { $ref: '#/components/responses/ListEnvelope' }
+  /api/admin/reservations:
+    get:
+      tags: [Admin]
+      summary: كل طلبات الدواء
+      parameters:
+        - { name: status, in: query, schema: { type: string } }
+        - { name: q, in: query, schema: { type: string } }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200': { $ref: '#/components/responses/ListEnvelope' }
+  /api/admin/audit:
+    get:
+      tags: [Admin]
+      summary: سجل التدقيق
+      parameters:
+        - { name: action, in: query, schema: { type: string } }
+        - { name: actorRole, in: query, schema: { type: string } }
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Offset'
+      responses:
+        '200': { $ref: '#/components/responses/ListEnvelope' }
+  /api/admin/medicines:
+    get:
+      tags: [Admin]
+      summary: كتالوج الأدوية
+      parameters:
+        - { name: q, in: query, schema: { type: string } }
+      responses:
+        '200': { $ref: '#/components/responses/ListEnvelope' }
+    post:
+      tags: [Admin]
+      summary: إضافة دواء
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MedicineInput'
+      responses:
+        '201': { $ref: '#/components/responses/OkEnvelope' }
+        '409': { $ref: '#/components/responses/Conflict' }
+  /api/admin/medicines/{id}:
+    patch:
+      tags: [Admin]
+      summary: تعديل دواء
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MedicineInput'
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+  /api/notifications:
+    get:
+      tags: [Notifications]
+      summary: إشعارات المستخدم
+      parameters:
+        - { name: unreadOnly, in: query, schema: { type: boolean } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+  /api/notifications/unread-count:
+    get:
+      tags: [Notifications]
+      summary: عدد غير المقروء
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+  /api/notifications/{id}/read:
+    post:
+      tags: [Notifications]
+      summary: تعليم إشعار كمقروء
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+  /api/notifications/read-all:
+    post:
+      tags: [Notifications]
+      summary: تعليم الكل كمقروء
+      responses:
+        '200': { $ref: '#/components/responses/OkEnvelope' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+      description: التوكن الصادر من /api/auth/login أو التسجيل.
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { type: integer, minimum: 1 }
+    ProviderType:
+      name: type
+      in: path
+      required: true
+      schema: { type: string, enum: [clinic, pharmacy] }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+    Offset:
+      name: offset
+      in: query
+      schema: { type: integer, minimum: 0, default: 0 }
+  responses:
+    OkEnvelope:
+      description: نجاح
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data: {}
+              requestId: { type: string }
+    ListEnvelope:
+      description: قائمة ناجحة
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              data:
+                type: array
+                items: {}
+              total: { type: integer }
+              limit: { type: integer }
+              offset: { type: integer }
+              requestId: { type: string }
+    AuthEnvelope:
+      description: جلسة جديدة
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              token: { type: string }
+              expiresAt: { type: string, format: date-time }
+              user: { $ref: '#/components/schemas/User' }
+              provider: { $ref: '#/components/schemas/Provider' }
+              unreadNotifications: { type: integer }
+              requestId: { type: string }
+    BadRequest:
+      description: مدخل غير صالح
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Unauthorized:
+      description: لا جلسة صالحة
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Forbidden:
+      description: دور أو حالة غير مسموحة
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    NotFound:
+      description: غير موجود
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    Conflict:
+      description: تعارض حالة أو تكرار
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    RateLimited:
+      description: تجاوز حد المحاولات
+      headers:
+        Retry-After:
+          schema: { type: integer }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            details: { type: object }
+        requestId: { type: string }
+    User:
+      type: object
+      properties:
+        id: { type: integer }
+        phone: { type: string }
+        name: { type: string }
+        role: { type: string, enum: [patient, clinic, pharmacy, admin] }
+        status: { type: string, enum: [active, suspended] }
+        createdAt: { type: string, format: date-time }
+        lastLoginAt: { type: [string, 'null'], format: date-time }
+    Provider:
+      type: object
+      properties:
+        type: { type: string, enum: [clinic, pharmacy] }
+        id: { type: integer }
+        name: { type: string }
+        city: { type: string }
+        area: { type: string }
+        status: { type: string, enum: [pending, verified, rejected, suspended] }
+        rejectionReason: { type: [string, 'null'] }
+        licenseNumber: { type: string }
+    ProviderRegistration:
+      type: object
+      required: [role, name, providerName, phone, password, city, area, address, licenseNumber]
+      properties:
+        role: { type: string, enum: [clinic, pharmacy] }
+        name: { type: string, description: اسم مدير الحساب }
+        providerName: { type: string }
+        phone: { type: string }
+        password: { type: string }
+        city: { type: string }
+        area: { type: string }
+        address: { type: string }
+        licenseNumber: { type: string }
+        description: { type: string }
+    ProviderProfile:
+      type: object
+      required: [name, city, area, address, phone]
+      properties:
+        name: { type: string }
+        city: { type: string }
+        area: { type: string }
+        address: { type: string }
+        phone: { type: string }
+        description: { type: string }
+    DoctorInput:
+      type: object
+      required: [name, specialty, fee]
+      properties:
+        name: { type: string }
+        specialty: { type: string }
+        fee: { type: integer, minimum: 0 }
+        experience: { type: integer, minimum: 0, maximum: 80 }
+        days: { type: string }
+        bio: { type: string, maxLength: 500 }
+        active: { type: boolean }
+    MedicineInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string }
+        generic: { type: string }
+        form: { type: string }
+        strength: { type: string }
+        company: { type: string }
+        barcode: { type: [string, 'null'] }
+        active: { type: boolean }

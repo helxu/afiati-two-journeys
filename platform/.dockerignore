@@ -1,0 +1,14 @@
+node_modules
+server/data
+server/test
+web/fonts/*.ttf.map
+.env
+.git
+.gitignore
+*.log
+docs
+README.md
+openapi.yaml
+docker-compose.yml
+Dockerfile
+.dockerignore

@@ -1,0 +1,38 @@
+services:
+  afiati:
+    build: .
+    image: afiati-platform:1.0.0
+    container_name: afiati-platform
+    restart: unless-stopped
+    ports:
+      # مقيد على loopback المضيف فقط. ضع HTTPS reverse proxy أمامه للإنتاج.
+      - "127.0.0.1:9000:9000"
+    environment:
+      NODE_ENV: production
+      HOST: 0.0.0.0
+      PORT: "9000"
+      DB_PATH: /app/server/data/afiati.sqlite
+      APP_TIMEZONE: Asia/Aden
+      DEMO_MODE: "true"
+      SEED_DEMO: "true"
+      RATE_LIMIT_ENABLED: "true"
+      TRUST_PROXY: "false"
+      CORS_ORIGINS: "http://127.0.0.1:9000,http://localhost:9000"
+    volumes:
+      - afiati_data:/app/server/data
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:9000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  afiati_data:

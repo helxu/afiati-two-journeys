@@ -1,0 +1,31 @@
+name: afiati_two_journeys
+description: "عافيتي — مشروع Flutter مستقل للرحلتين: حجز طبيب والبحث عن علاج."
+publish_to: "none"
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.3.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: ^3.0.0
+
+flutter:
+  uses-material-design: true
+
+  fonts:
+    - family: Cairo
+      fonts:
+        - asset: fonts/cairo-400.ttf
+          weight: 400
+        - asset: fonts/cairo-600.ttf
+          weight: 600
+        - asset: fonts/cairo-700.ttf
+          weight: 700
+        - asset: fonts/cairo-800.ttf
+          weight: 800
