@@ -42,5 +42,10 @@ if ! grep -q 'android.permission.INTERNET' "$manifest"; then
   sed -i '/<application/i\    <uses-permission android:name="android.permission.INTERNET" />' "$manifest"
 fi
 
+# يسمح بـ HTTP أثناء البيتا/الاختبار المحلي (127.0.0.1 / LAN). يقيّد لاحقاً قبل الإصدار العام.
+if ! grep -q 'android:usesCleartextTraffic' "$manifest"; then
+  sed -i 's/<application/<application android:usesCleartextTraffic="true"/' "$manifest"
+fi
+
 echo "تم تجهيز android/ بنجاح."
 echo "applicationId: com.afiati.afiati_two_journeys"

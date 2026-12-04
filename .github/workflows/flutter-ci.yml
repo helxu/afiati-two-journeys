@@ -66,14 +66,25 @@ jobs:
         run: bash tool/bootstrap_android.sh
       - name: Install dependencies
         run: flutter pub get
-      - name: Build release APK
+      - name: Build release APK (demo)
         run: flutter build apk --release
-      - name: Rename artifact
+      - name: Rename demo artifact
         run: cp build/app/outputs/flutter-apk/app-release.apk afiati-aden-beta.apk
-      - name: Upload APK
+      - name: Upload demo APK
         uses: actions/upload-artifact@v4
         with:
           name: afiati-aden-beta
           path: afiati-aden-beta.apk
+          if-no-files-found: error
+          retention-days: 30
+      - name: Build release APK (local API on same phone)
+        run: flutter build apk --release --dart-define=API_BASE_URL=http://127.0.0.1:9000
+      - name: Rename local API artifact
+        run: cp build/app/outputs/flutter-apk/app-release.apk afiati-aden-beta-local-api.apk
+      - name: Upload local API APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: afiati-aden-beta-local-api
+          path: afiati-aden-beta-local-api.apk
           if-no-files-found: error
           retention-days: 30

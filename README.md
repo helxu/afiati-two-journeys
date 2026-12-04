@@ -166,3 +166,11 @@ flutter build apk --release --dart-define=API_BASE_URL=https://api.example.com
 ```
 
 عند غياب `API_BASE_URL` أو فشل الاتصال، يبقى التطبيق على البيانات التجريبية الآمنة ولا يتعطل.
+
+## نسخة API المحلي على نفس الجوال
+
+`afiati-aden-beta-local-api.apk` مبنية بـ `API_BASE_URL=http://127.0.0.1:9000`، لتعمل مع الخادم المIgnition محلياً على نفس الجهاز. شغّل الخادم من `platform/`:
+
+```bash
+cd platform && npm start
+```
