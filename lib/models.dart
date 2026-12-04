@@ -172,6 +172,7 @@ class Doctor {
     required this.rating,
     required this.days,
     required this.bio,
+    this.image = '',
     this.available = true,
     this.verified = true,
     this.acceptingNewPatients = true,
@@ -190,6 +191,7 @@ class Doctor {
   final double rating;
   final String days;
   final String bio;
+  final String image;
   final bool available;
   final bool verified;
   final bool acceptingNewPatients;
@@ -223,6 +225,7 @@ class Medicine {
     required this.strength,
     required this.company,
     required this.offers,
+    this.image = '',
   });
 
   final String id;
@@ -231,6 +234,7 @@ class Medicine {
   final String form;
   final String strength;
   final String company;
+  final String image;
   final List<PharmacyOffer> offers;
 
   List<PharmacyOffer> get availableOffers =>

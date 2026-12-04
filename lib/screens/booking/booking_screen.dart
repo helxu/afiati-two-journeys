@@ -519,7 +519,7 @@ class _BookingDoctorCard extends StatelessWidget {
               color: Colors.white.withAlpha(26),
               borderRadius: BorderRadius.circular(17),
             ),
-            child: AvatarCircle(name: doctor.name, size: 52),
+            child: AvatarCircle(name: doctor.name, size: 52, image: doctor.image),
           ),
           const SizedBox(width: 12),
           Expanded(

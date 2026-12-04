@@ -516,20 +516,35 @@ class _MedicineHero extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Container(
-            width: 62,
-            height: 62,
-            decoration: BoxDecoration(
-              color: Colors.white.withAlpha(26),
-              borderRadius: BorderRadius.circular(19),
-              border: Border.all(color: Colors.white.withAlpha(30)),
-            ),
-            child: const Icon(
-              Icons.medication_rounded,
-              color: Colors.white,
-              size: 31,
-            ),
-          ),
+          medicine.image.isEmpty
+              ? Container(
+                  width: 62,
+                  height: 62,
+                  decoration: BoxDecoration(
+                    color: Colors.white.withAlpha(26),
+                    borderRadius: BorderRadius.circular(19),
+                    border: Border.all(color: Colors.white.withAlpha(30)),
+                  ),
+                  child: const Icon(
+                    Icons.medication_rounded,
+                    color: Colors.white,
+                    size: 31,
+                  ),
+                )
+              : ClipRRect(
+                  borderRadius: BorderRadius.circular(19),
+                  child: Image.network(
+                    medicine.image!,
+                    width: 62,
+                    height: 62,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, __, ___) => const Icon(
+                      Icons.medication_rounded,
+                      color: Colors.white,
+                      size: 31,
+                    ),
+                  ),
+                ),
           const SizedBox(width: 13),
           Expanded(
             child: Column(

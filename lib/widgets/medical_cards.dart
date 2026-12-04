@@ -25,7 +25,10 @@ class DoctorCard extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _AvatarLabel(label: doctorInitial(doctor.name)),
+          _AvatarLabel(
+            label: doctorInitial(doctor.name),
+            image: doctor.image.isEmpty ? null : doctor.image,
+          ),
           const SizedBox(width: 12),
           Expanded(
             child: Column(
@@ -166,9 +169,10 @@ class MedicineCard extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const _AvatarLabel(
+          _AvatarLabel(
             label: '',
             icon: Icons.medication_outlined,
+            image: medicine.image.isEmpty ? null : medicine.image,
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -255,15 +259,22 @@ class MedicineCard extends StatelessWidget {
 }
 
 class AvatarCircle extends StatelessWidget {
-  const AvatarCircle({super.key, required this.name, this.size = 50});
+  const AvatarCircle({
+    super.key,
+    required this.name,
+    this.size = 50,
+    this.image = '',
+  });
 
   final String name;
   final double size;
+  final String image;
 
   @override
   Widget build(BuildContext context) {
     return _AvatarLabel(
       label: doctorInitial(name),
+      image: image.isEmpty ? null : image,
       size: size,
     );
   }
@@ -273,11 +284,13 @@ class _AvatarLabel extends StatelessWidget {
   const _AvatarLabel({
     required this.label,
     this.icon,
+    this.image,
     this.size = 50,
   });
 
   final String label;
   final IconData? icon;
+  final String? image;
   final double size;
 
   @override
@@ -290,16 +303,36 @@ class _AvatarLabel extends StatelessWidget {
         borderRadius: BorderRadius.circular(size * 0.3),
       ),
       alignment: Alignment.center,
-      child: icon != null
-          ? Icon(icon, color: AppColors.primary, size: size * 0.44)
-          : Text(
-              label,
-              style: TextStyle(
-                color: AppColors.primary,
-                fontSize: size * 0.4,
-                fontWeight: FontWeight.w800,
+      child: image != null && image!.isNotEmpty
+          ? ClipRRect(
+              borderRadius: BorderRadius.circular(size * 0.3),
+              child: Image.network(
+                image!,
+                width: size,
+                height: size,
+                fit: BoxFit.cover,
+                errorBuilder: (_, __, ___) => icon != null
+                    ? Icon(icon, color: AppColors.primary, size: size * 0.44)
+                    : Text(
+                        label,
+                        style: TextStyle(
+                          color: AppColors.primary,
+                          fontSize: size * 0.4,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
               ),
-            ),
+            )
+          : icon != null
+              ? Icon(icon, color: AppColors.primary, size: size * 0.44)
+              : Text(
+                  label,
+                  style: TextStyle(
+                    color: AppColors.primary,
+                    fontSize: size * 0.4,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
     );
   }
 }

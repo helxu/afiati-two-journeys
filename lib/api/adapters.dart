@@ -58,6 +58,7 @@ Doctor doctorFromApi(Map<String, dynamic> json) {
     rating: _double(json['rating'], 0),
     days: _string(json['days'], 'حسب الدوام'),
     bio: _string(json['bio'], ''),
+    image: _string(json['image']),
     available: true,
     verified: true,
     acceptingNewPatients: _int(json['openSlotCount'], 0) > 0 || json['nextSlot'] != null,
@@ -96,6 +97,7 @@ Medicine medicineFromApi(Map<String, dynamic> json) {
     form: _string(json['form'], ''),
     strength: _string(json['strength'], ''),
     company: _string(json['company'], ''),
+    image: _string(json['image']),
     offers: offers,
   );
 }

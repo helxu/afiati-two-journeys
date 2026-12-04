@@ -735,7 +735,7 @@ class _DoctorHero extends StatelessWidget {
               color: Colors.white.withAlpha(28),
               borderRadius: BorderRadius.circular(20),
             ),
-            child: AvatarCircle(name: doctor.name, size: 64),
+            child: AvatarCircle(name: doctor.name, size: 64, image: doctor.image),
           ),
           const SizedBox(width: 13),
           Expanded(
