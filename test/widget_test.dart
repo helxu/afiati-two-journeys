@@ -2,15 +2,44 @@ import 'package:afiati_two_journeys/main.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+/// يستخدم مقاس هاتف حقيقي حتى لا تسقط الأزرار خارج الشاشة الافتراضية 800×600.
+void _usePhoneViewport(WidgetTester tester) {
+  tester.view.physicalSize = const Size(1170, 2532);
+  tester.view.devicePixelRatio = 3.0;
+  addTearDown(tester.view.resetPhysicalSize);
+  addTearDown(tester.view.resetDevicePixelRatio);
+}
+
 Future<void> _openApp(WidgetTester tester) async {
+  _usePhoneViewport(tester);
   await tester.pumpWidget(const AfiatiTwoJourneysApp());
   await tester.pump();
   await tester.pump(const Duration(milliseconds: 2800));
   await tester.pumpAndSettle();
 }
 
+/// يضمن ظهور العنصر قبل الضغط عليه، ثم ينتظر انتهاء الحركة.
+Future<void> _tap(WidgetTester tester, Finder finder) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.tap(finder);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _enter(
+  WidgetTester tester,
+  Finder finder,
+  String text,
+) async {
+  await tester.ensureVisible(finder);
+  await tester.pumpAndSettle();
+  await tester.enterText(finder, text);
+  await tester.pumpAndSettle();
+}
+
 void main() {
   testWidgets('شاشة الدخول تنتقل إلى الرحلتين الأساسيتين', (tester) async {
+    _usePhoneViewport(tester);
     await tester.pumpWidget(const AfiatiTwoJourneysApp());
     await tester.pump();
 
@@ -27,39 +56,43 @@ void main() {
   testWidgets('رحلة حجز طبيب كاملة', (tester) async {
     await _openApp(tester);
 
-    await tester.tap(find.text('احجز طبيب'));
-    await tester.pumpAndSettle();
+    await _tap(tester, find.text('احجز طبيب'));
     expect(find.text('اختر طبيباً'), findsOneWidget);
 
-    await tester.enterText(find.byKey(const Key('doctorSearchField')), 'احمد');
-    await tester.pumpAndSettle();
+    await _enter(
+      tester,
+      find.byKey(const Key('doctorSearchField')),
+      'احمد',
+    );
     expect(find.text('د. أحمد محمد'), findsOneWidget);
     expect(find.text('1 طبيب متاح'), findsOneWidget);
 
-    await tester.tap(find.text('عرض وحجز'));
-    await tester.pumpAndSettle();
+    await _tap(tester, find.text('عرض وحجز'));
     expect(find.text('ملف الطبيب'), findsOneWidget);
 
-    await tester.tap(find.text('احجز موعداً'));
-    await tester.pumpAndSettle();
+    await _tap(tester, find.text('احجز موعداً'));
     expect(find.byKey(const Key('confirmBookingButton')), findsOneWidget);
 
-    await tester.tap(find.text('غداً'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('10:30 ص'));
-    await tester.pumpAndSettle();
+    await _tap(tester, find.text('غداً'));
+    await _tap(tester, find.text('10:30 ص'));
 
-    await tester.enterText(find.byKey(const Key('patientNameField')), 'سارة أحمد');
-    await tester.enterText(find.byKey(const Key('phoneField')), '770123456');
+    await _enter(
+      tester,
+      find.byKey(const Key('patientNameField')),
+      'سارة أحمد',
+    );
+    await _enter(
+      tester,
+      find.byKey(const Key('phoneField')),
+      '770123456',
+    );
 
-    await tester.tap(find.byKey(const Key('confirmBookingButton')));
-    await tester.pumpAndSettle();
+    await _tap(tester, find.byKey(const Key('confirmBookingButton')));
 
     expect(find.text('تم استلام طلبك'), findsOneWidget);
     expect(find.textContaining('AF-'), findsOneWidget);
 
-    await tester.tap(find.text('عرض حجوزاتي'));
-    await tester.pumpAndSettle();
+    await _tap(tester, find.text('عرض حجوزاتي'));
     expect(find.text('حجوزاتي'), findsOneWidget);
     expect(find.text('د. أحمد محمد'), findsOneWidget);
   });
@@ -67,19 +100,17 @@ void main() {
   testWidgets('رحلة البحث عن علاج كاملة', (tester) async {
     await _openApp(tester);
 
-    await tester.tap(find.text('ابحث عن علاج'));
-    await tester.pumpAndSettle();
+    await _tap(tester, find.text('ابحث عن علاج'));
     expect(find.text('ابحث عن علاج'), findsOneWidget);
 
-    await tester.enterText(
+    await _enter(
+      tester,
       find.byKey(const Key('medicineSearchField')),
       'باراسيتامول',
     );
-    await tester.pumpAndSettle();
     expect(find.text('باراسيتامول 500 مج'), findsOneWidget);
 
-    await tester.tap(find.text('التفاصيل'));
-    await tester.pumpAndSettle();
+    await _tap(tester, find.text('التفاصيل'));
     expect(find.text('تفاصيل العلاج'), findsOneWidget);
     expect(find.text('صيدلية النور'), findsOneWidget);
     expect(find.text('800 ريال'), findsOneWidget);
