@@ -2,7 +2,6 @@ import 'dart:convert';
 
 import 'package:afiati_two_journeys/api/adapters.dart';
 import 'package:afiati_two_journeys/api/api_client.dart';
-import 'package:afiati_two_journeys/models.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
