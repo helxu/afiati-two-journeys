@@ -92,15 +92,19 @@ class DoctorCard extends StatelessWidget {
                 const SizedBox(height: 8),
                 Row(
                   children: [
-                    Text(
-                      formatMoney(doctor.fee),
-                      style: const TextStyle(
-                        color: AppColors.primaryDeep,
-                        fontSize: 12,
-                        fontWeight: FontWeight.w800,
+                    Expanded(
+                      child: Text(
+                        formatMoney(doctor.fee),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: AppColors.primaryDeep,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                     ),
-                    const Spacer(),
+                    const SizedBox(width: 6),
                     const Text(
                       'عرض وحجز',
                       style: TextStyle(

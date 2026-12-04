@@ -199,19 +199,26 @@ class _MedicineSearchScreenState extends State<MedicineSearchScreen> {
                     color: AppColors.primary,
                   ),
                   const SizedBox(width: 5),
-                  AnimatedSwitcher(
-                    duration: AppMotion.quick,
-                    child: Text(
-                      '${results.length} علاج في البيانات التجريبية',
-                      key: ValueKey(results.length),
-                      style: const TextStyle(
-                        color: AppColors.muted,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w700,
+                  Expanded(
+                    child: AnimatedSwitcher(
+                      duration: AppMotion.quick,
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: Text(
+                          '${results.length} علاج في البيانات التجريبية',
+                          key: ValueKey(results.length),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: AppColors.muted,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
                       ),
                     ),
                   ),
-                  const Spacer(),
+                  const SizedBox(width: 8),
                   if (_hasFilters)
                     TextButton(
                       onPressed: _reset,
