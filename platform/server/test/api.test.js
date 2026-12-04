@@ -92,6 +92,40 @@ test('منصة عافيتي — تدفق API كامل', { concurrency: false }, 
     )));
   });
 
+  await t.test('عروض الأدوية في القائمة العامة', async () => {
+    const all = await api('/api/public/medicines');
+    assert.equal(all.status, 200);
+    assert.ok(all.body.data.length >= 1);
+    assert.ok(all.body.data.some((medicine) => medicine.offers.length > 0));
+    for (const medicine of all.body.data) {
+      assert.ok(Array.isArray(medicine.offers), `offers must be an array for medicine ${medicine.id}`);
+      for (const offer of medicine.offers) {
+        assert.equal(typeof offer.id, 'number');
+        assert.equal(typeof offer.price, 'number');
+        assert.ok(offer.price > 0);
+        assert.equal(typeof offer.quantity, 'number');
+        assert.ok(offer.quantity >= 0);
+        assert.equal(typeof offer.status, 'string');
+        assert.ok(offer.status.length > 0);
+        assert.equal(typeof offer.pharmacyId, 'number');
+        assert.equal(typeof offer.pharmacyName, 'string');
+        assert.ok(offer.pharmacyName.length > 0);
+        assert.equal(typeof offer.city, 'string');
+        assert.equal(typeof offer.area, 'string');
+      }
+    }
+
+    const aden = await api('/api/public/medicines?city=عدن');
+    assert.equal(aden.status, 200);
+    assert.ok(aden.body.data.length >= 1);
+    for (const medicine of aden.body.data) {
+      assert.ok(Array.isArray(medicine.offers));
+      assert.ok(medicine.offers.every((offer) => offer.city === 'عدن'));
+      const prices = medicine.offers.map((offer) => Number(offer.price));
+      assert.equal(medicine.minPrice, Math.min(...prices));
+    }
+  });
+
   await t.test('تسجيل الدخول والأدوار والحماية', async () => {
     await loginDemo('patient');
     await loginDemo('clinicAden');
