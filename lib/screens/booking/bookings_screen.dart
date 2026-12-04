@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../app_state.dart';
-import '../../demo_data.dart';
 import '../../logic.dart';
 import '../../models.dart';
 import '../../theme.dart';
@@ -111,7 +110,7 @@ class BookingsScreen extends StatelessWidget {
   }
 
   void _rebook(BuildContext context, Booking booking) {
-    final doctor = findDoctorById(demoDoctors, booking.doctorId);
+    final doctor = findDoctorById(AppScope.of(context).doctors, booking.doctorId);
     if (doctor == null) {
       showAppSnackBar(
         context,

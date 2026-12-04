@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../app_state.dart';
-import '../demo_data.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../ui/motion.dart';
@@ -20,10 +19,10 @@ class HomeScreen extends StatelessWidget {
     final activeCount =
         state.bookings.where((booking) => booking.isPending).length;
     final lastBooking = state.lastBooking;
-    final favoriteDoctors = demoDoctors
+    final favoriteDoctors = state.doctors
         .where((doctor) => state.isDoctorFavorite(doctor.id))
         .toList(growable: false);
-    final savedMedicines = demoMedicines
+    final savedMedicines = state.medicines
         .where((medicine) => state.isMedicineSaved(medicine.id))
         .toList(growable: false);
     final hasSaved = favoriteDoctors.isNotEmpty || savedMedicines.isNotEmpty;
@@ -45,6 +44,8 @@ class HomeScreen extends StatelessWidget {
               child: _WelcomeHero(
                 totalBookings: state.bookings.length,
                 activeCount: activeCount,
+                doctorCount: state.doctors.length,
+                medicineCount: state.medicines.length,
               ),
             ),
             const SizedBox(height: 14),
@@ -296,10 +297,14 @@ class _WelcomeHero extends StatelessWidget {
   const _WelcomeHero({
     required this.totalBookings,
     required this.activeCount,
+    required this.doctorCount,
+    required this.medicineCount,
   });
 
   final int totalBookings;
   final int activeCount;
+  final int doctorCount;
+  final int medicineCount;
 
   @override
   Widget build(BuildContext context) {
@@ -403,12 +408,12 @@ class _WelcomeHero extends StatelessWidget {
                         children: [
                           StatPill(
                             icon: Icons.medical_services_outlined,
-                            label: '${demoDoctors.length} أطباء',
+                            label: '$doctorCount أطباء',
                             light: true,
                           ),
                           StatPill(
                             icon: Icons.medication_outlined,
-                            label: '${demoMedicines.length} علاجاً',
+                            label: '$medicineCount علاجاً',
                             light: true,
                           ),
                           if (totalBookings > 0)

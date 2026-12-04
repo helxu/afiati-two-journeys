@@ -34,8 +34,8 @@ class _DoctorSearchScreenState extends State<DoctorSearchScreen> {
       _verifiedOnly ||
       _acceptingNewOnly;
 
-  List<Doctor> get _results => searchDoctors(
-        demoDoctors,
+  List<Doctor> _results(List<Doctor> doctors) => searchDoctors(
+        doctors,
         query: _query,
         specialty: _specialty,
         city: _city,
@@ -65,8 +65,8 @@ class _DoctorSearchScreenState extends State<DoctorSearchScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final results = _results;
     final state = AppScope.of(context);
+    final results = _results(state.doctors);
 
     return Scaffold(
       appBar: AppBar(
