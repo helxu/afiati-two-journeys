@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../api/api_client.dart';
 import '../../app_state.dart';
 import '../../demo_data.dart';
 import '../../logic.dart';
@@ -7,12 +8,14 @@ import '../../models.dart';
 import '../../theme.dart';
 import '../../ui/motion.dart';
 import '../../widgets.dart';
+import '../auth_screen.dart';
 import 'booking_success_screen.dart';
 
 class BookingScreen extends StatefulWidget {
-  const BookingScreen({super.key, required this.doctor});
+  const BookingScreen({super.key, required this.doctor, this.detail});
 
   final Doctor doctor;
+  final DoctorDetail? detail;
 
   @override
   State<BookingScreen> createState() => _BookingScreenState();
@@ -23,9 +26,45 @@ class _BookingScreenState extends State<BookingScreen> {
   final TextEditingController _phoneController = TextEditingController();
 
   String _date = '';
+  String _selectedDate = '';
   String _time = '';
+  int? _slotId;
   Map<String, String> _errors = <String, String>{};
   bool _submitting = false;
+  bool _prefilled = false;
+
+  bool get _live => widget.detail != null && widget.detail!.slots.isNotEmpty;
+
+  Map<String, String> get _dateOptions {
+    final options = <String, String>{};
+    for (final slot in widget.detail?.slots ?? const <DoctorSlot>[]) {
+      options.putIfAbsent(formatSlotDateLabel(slot.date), () => slot.date);
+    }
+    return options;
+  }
+
+  List<DoctorSlot> get _timeSlots {
+    if (!_live || _selectedDate.isEmpty) return const <DoctorSlot>[];
+    return (widget.detail?.slots ?? const <DoctorSlot>[])
+        .where((slot) => slot.date == _selectedDate)
+        .toList(growable: false);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_prefilled) return;
+    _prefilled = true;
+
+    final session = AppScope.of(context).session;
+    if (session == null) return;
+    if (_nameController.text.trim().isEmpty) {
+      _nameController.text = session.user.name;
+    }
+    if (_phoneController.text.trim().isEmpty) {
+      _phoneController.text = session.user.phone;
+    }
+  }
 
   @override
   void dispose() {
@@ -37,6 +76,7 @@ class _BookingScreenState extends State<BookingScreen> {
   @override
   Widget build(BuildContext context) {
     final doctor = widget.doctor;
+    final live = _live;
     final detailsReady = isValidPatientName(_nameController.text) &&
         isValidPhone(_phoneController.text);
     final activeStep = _date.isEmpty || _time.isEmpty
@@ -44,6 +84,8 @@ class _BookingScreenState extends State<BookingScreen> {
         : detailsReady
             ? 2
             : 1;
+    final dateOptions = live ? _dateOptions : const <String, String>{};
+    final dateLabels = live ? dateOptions.keys.toList(growable: false) : bookingDates;
 
     return Scaffold(
       appBar: AppBar(title: const Text('تأكيد الحجز')),
@@ -60,22 +102,11 @@ class _BookingScreenState extends State<BookingScreen> {
             Wrap(
               spacing: 7,
               runSpacing: 7,
-              children: bookingDates.map((date) {
-                final selected = _date == date;
-                return ChoiceChip(
-                  label: Text(date),
-                  selected: selected,
-                  onSelected: (_) => setState(() {
-                    _date = date;
-                    _errors.remove('date');
-                  }),
-                  labelStyle: TextStyle(
-                    color: selected ? Colors.white : AppColors.muted,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                  ),
-                );
-              }).toList(growable: false),
+              children: _dateChips(
+                live: live,
+                labels: dateLabels,
+                options: dateOptions,
+              ),
             ),
             if (_errors['date'] != null) _ErrorText(text: _errors['date']!),
             const SizedBox(height: 14),
@@ -84,22 +115,7 @@ class _BookingScreenState extends State<BookingScreen> {
             Wrap(
               spacing: 7,
               runSpacing: 7,
-              children: bookingTimes.map((time) {
-                final selected = _time == time;
-                return ChoiceChip(
-                  label: Text(time),
-                  selected: selected,
-                  onSelected: (_) => setState(() {
-                    _time = time;
-                    _errors.remove('time');
-                  }),
-                  labelStyle: TextStyle(
-                    color: selected ? Colors.white : AppColors.muted,
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                  ),
-                );
-              }).toList(growable: false),
+              children: _timeChips(live: live),
             ),
             if (_errors['time'] != null) _ErrorText(text: _errors['time']!),
             const SizedBox(height: 16),
@@ -159,10 +175,12 @@ class _BookingScreenState extends State<BookingScreen> {
               ),
             ),
             const SizedBox(height: 8),
-            const Text(
-              'لن يتم إرسال أي بيانات لجهة حقيقية. هذا العرض التجريبي يحفظ الحجز داخل جلسة التطبيق فقط.',
+            Text(
+              live
+                  ? 'سيُرسل طلبك إلى العيادة عبر نظام عافيتي. يظهر الحجز في «حجوزاتي» وتصلك تحديثات حالته هنا.'
+                  : 'لن يتم إرسال أي بيانات لجهة حقيقية. هذا العرض التجريبي يحفظ الحجز داخل جلسة التطبيق فقط.',
               textAlign: TextAlign.center,
-              style: TextStyle(
+              style: const TextStyle(
                 color: AppColors.muted,
                 fontSize: 10,
                 height: 1.7,
@@ -174,15 +192,133 @@ class _BookingScreenState extends State<BookingScreen> {
     );
   }
 
+  List<Widget> _dateChips({
+    required bool live,
+    required List<String> labels,
+    required Map<String, String> options,
+  }) {
+    return labels.map((label) {
+      final selected = _date == label;
+      return ChoiceChip(
+        label: Text(label),
+        selected: selected,
+        onSelected: (_) => setState(() {
+          _date = label;
+          _selectedDate = live ? (options[label] ?? '') : '';
+          _time = '';
+          _slotId = null;
+          _errors.remove('date');
+          _errors.remove('time');
+        }),
+        labelStyle: TextStyle(
+          color: selected ? Colors.white : AppColors.muted,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+        ),
+      );
+    }).toList(growable: false);
+  }
+
+  List<Widget> _timeChips({required bool live}) {
+    if (live) {
+      if (_date.isEmpty) {
+        return const [
+          Text(
+            'اختر اليوم أولاً لعرض الأوقات المتاحة.',
+            style: TextStyle(
+              color: AppColors.muted,
+              fontSize: 10.5,
+              height: 1.6,
+            ),
+          ),
+        ];
+      }
+
+      final slots = _timeSlots;
+      if (slots.isEmpty) {
+        return const [
+          Text(
+            'لا توجد أوقات متاحة لهذا اليوم.',
+            style: TextStyle(
+              color: AppColors.muted,
+              fontSize: 10.5,
+              height: 1.6,
+            ),
+          ),
+        ];
+      }
+
+      return slots.map((slot) {
+        final selected = _slotId == slot.id;
+        return ChoiceChip(
+          label: Text(slot.timeLabel),
+          selected: selected,
+          onSelected: (_) => setState(() {
+            _time = slot.timeLabel;
+            _slotId = slot.id;
+            _errors.remove('time');
+          }),
+          labelStyle: TextStyle(
+            color: selected ? Colors.white : AppColors.muted,
+            fontSize: 11,
+            fontWeight: FontWeight.w700,
+          ),
+        );
+      }).toList(growable: false);
+    }
+
+    return bookingTimes.map((time) {
+      final selected = _time == time;
+      return ChoiceChip(
+        label: Text(time),
+        selected: selected,
+        onSelected: (_) => setState(() {
+          _time = time;
+          _errors.remove('time');
+        }),
+        labelStyle: TextStyle(
+          color: selected ? Colors.white : AppColors.muted,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+        ),
+      );
+    }).toList(growable: false);
+  }
+
   Future<void> _submit() async {
     if (_submitting) return;
 
-    final errors = validateBooking(
-      date: _date,
-      time: _time,
-      patientName: _nameController.text,
-      phone: _phoneController.text,
-    );
+    final live = _live;
+    final state = AppScope.of(context);
+    final errors = <String, String>{};
+
+    if (live) {
+      if (_date.isEmpty) {
+        errors['date'] = 'اختر يوماً متاحاً.';
+      } else if (_slotId == null) {
+        errors['time'] = 'اختر وقتاً متاحاً.';
+      }
+    } else {
+      errors.addAll(validateBooking(
+        date: _date,
+        time: _time,
+        patientName: _nameController.text,
+        phone: _phoneController.text,
+      ));
+    }
+
+    if (!isValidPatientName(_nameController.text)) {
+      errors.putIfAbsent(
+        'patientName',
+        () => 'اكتب اسم المريض كاملاً.',
+      );
+    }
+    if (!isValidPhone(_phoneController.text)) {
+      errors.putIfAbsent(
+        'phone',
+        () => 'أدخل رقم هاتف صحيحاً.',
+      );
+    }
 
     if (errors.isNotEmpty) {
       setState(() => _errors = errors);
@@ -194,15 +330,56 @@ class _BookingScreenState extends State<BookingScreen> {
       return;
     }
 
+    if (live && !state.isLoggedIn) {
+      final loggedIn = await Navigator.of(context).push<bool>(
+        AppPageRoute<bool>(builder: (_) => const AuthScreen()),
+      );
+      if (loggedIn != true || !mounted) return;
+      if (!AppScope.of(context).isLoggedIn) return;
+    }
+
     setState(() {
       _errors = <String, String>{};
       _submitting = true;
     });
 
+    if (live) {
+      try {
+        final booking = await state.createBooking(
+          slotId: _slotId!,
+          patientName: _nameController.text,
+          phone: _phoneController.text,
+        );
+
+        if (!mounted) return;
+        Navigator.of(context).pushReplacement(
+          AppPageRoute<void>(
+            builder: (_) => BookingSuccessScreen(booking: booking),
+          ),
+        );
+      } on ApiException catch (error) {
+        if (!mounted) return;
+        setState(() => _submitting = false);
+        showAppSnackBar(
+          context,
+          message: error.message,
+          icon: Icons.error_outline_rounded,
+        );
+      } catch (_) {
+        if (!mounted) return;
+        setState(() => _submitting = false);
+        showAppSnackBar(
+          context,
+          message: 'تعذر إرسال الحجز. تحقق من الشبكة ثم أعد المحاولة.',
+          icon: Icons.error_outline_rounded,
+        );
+      }
+      return;
+    }
+
     await Future<void>.delayed(AppMotion.submitDelay);
     if (!mounted) return;
 
-    final state = AppScope.of(context);
     final booking = createBooking(
       doctor: widget.doctor,
       date: _date,

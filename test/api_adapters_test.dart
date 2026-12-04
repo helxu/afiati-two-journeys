@@ -70,6 +70,98 @@ void main() {
     });
   });
 
+  group('doctorDetailFromApi', () {
+    test('يحمّل مواعيد الطبيب وتفاصيل العيادة', () {
+      final detail = doctorDetailFromApi(<String, dynamic>{
+        'id': 7,
+        'name': 'د. أحمد محمد',
+        'specialty': 'قلب',
+        'fee': 5000,
+        'experience': 12,
+        'rating': 4.8,
+        'days': 'السبت – الأربعاء',
+        'bio': 'وصف',
+        'city': 'عدن',
+        'area': 'المنصورة',
+        'clinicId': 1,
+        'clinicName': 'عيادة النور',
+        'clinicAddress': 'العنوان',
+        'clinicPhone': '733000000',
+        'nextSlot': null,
+        'openSlotCount': 2,
+        'slots': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'id': 31,
+            'slotDate': '2099-12-04',
+            'slotTime': '09:00',
+            'status': 'open',
+          },
+          <String, dynamic>{
+            'id': 32,
+            'slotDate': '2099-12-05',
+            'slotTime': '14:30',
+            'status': 'open',
+          },
+        ],
+      });
+
+      expect(detail.clinicPhone, '733000000');
+      expect(detail.slots, hasLength(2));
+      expect(detail.slots.first.id, 31);
+      expect(detail.slots.first.timeLabel, '9:00 ص');
+      expect(detail.slots.last.timeLabel, '2:30 م');
+      expect(detail.slots.first.isOpen, isTrue);
+    });
+  });
+
+  group('bookingFromApi', () {
+    test('يربط رقم الحجز العام ومعرّف الخادم وحالة الحجز', () {
+      final booking = bookingFromApi(<String, dynamic>{
+        'id': 12,
+        'publicId': 'AF-261204-0002',
+        'slotId': 31,
+        'doctorId': 7,
+        'doctorName': 'د. أحمد محمد',
+        'specialty': 'قلب',
+        'city': 'عدن',
+        'fee': 5000,
+        'slotDate': '2099-12-04',
+        'slotTime': '14:30',
+        'patientName': 'أحمد علي',
+        'phone': '733333333',
+        'status': 'pending',
+        'createdAt': '2026-12-04T10:00:00Z',
+      });
+
+      expect(booking.id, 'AF-261204-0002');
+      expect(booking.serverId, '12');
+      expect(booking.slotId, 31);
+      expect(booking.isPending, isTrue);
+      expect(booking.time, '2:30 م');
+      expect(booking.isServerBooking, isTrue);
+    });
+  });
+
+  group('authSessionFromApi', () {
+    test('يقرأ رمز الجلسة وبيانات المريض', () {
+      final session = authSessionFromApi(<String, dynamic>{
+        'token': 'token-1',
+        'expiresAt': '2099-01-01T00:00:00Z',
+        'user': <String, dynamic>{
+          'id': 3,
+          'name': 'أحمد علي',
+          'phone': '733333333',
+          'role': 'patient',
+        },
+      });
+
+      expect(session.token, 'token-1');
+      expect(session.user.name, 'أحمد علي');
+      expect(session.user.phone, '733333333');
+      expect(session.isExpired, isFalse);
+    });
+  });
+
   group('medicineFromApi', () {
     test('يربط العروض ويحسب الأسعار من العروض المتاحة', () {
       final medicine = medicineFromApi(<String, dynamic>{
@@ -193,6 +285,88 @@ void main() {
       await expectLater(
         client.fetchDoctors(),
         throwsA(isA<ApiException>()),
+      );
+    });
+
+    test('يرسل حجزاً مع رمز الجلسة ويقرأ الاستجابة', () async {
+      final client = ApiClient(
+        baseUrl: 'http://example.test',
+        client: MockClient((request) async {
+          expect(request.method, 'POST');
+          expect(request.url.path, '/api/patient/bookings');
+          expect(request.headers['Authorization'], 'Bearer token-1');
+
+          final body = jsonDecode(request.body) as Map<String, dynamic>;
+          expect(body['slotId'], 31);
+          expect(body['patientName'], 'أحمد علي');
+          expect(body['clientRequestId'], startsWith('test-'));
+
+          return http.Response.bytes(
+            utf8.encode(jsonEncode(<String, dynamic>{
+              'data': <String, dynamic>{
+                'id': 12,
+                'publicId': 'AF-261204-0002',
+                'slotId': 31,
+                'doctorId': 7,
+                'doctorName': 'د. أحمد محمد',
+                'specialty': 'قلب',
+                'city': 'عدن',
+                'fee': 5000,
+                'slotDate': '2099-12-04',
+                'slotTime': '14:30',
+                'patientName': 'أحمد علي',
+                'phone': '733333333',
+                'status': 'pending',
+                'createdAt': '2026-12-04T10:00:00Z',
+              },
+            })),
+            201,
+            headers: const {'content-type': 'application/json; charset=utf-8'},
+          );
+        }),
+      );
+
+      final booking = await client.createBooking(
+        token: 'token-1',
+        slotId: 31,
+        patientName: 'أحمد علي',
+        phone: '733333333',
+        clientRequestId: 'test-1',
+      );
+
+      expect(booking.id, 'AF-261204-0002');
+      expect(booking.serverId, '12');
+      expect(booking.isPending, isTrue);
+    });
+
+    test('يحوّل 401 إلى ApiException قابلة لكشف انتهاء الجلسة', () async {
+      final client = ApiClient(
+        baseUrl: 'http://example.test',
+        client: MockClient((_) async {
+          return http.Response.bytes(
+            utf8.encode(jsonEncode(<String, dynamic>{
+              'error': <String, dynamic>{
+                'code': 'UNAUTHORIZED',
+                'message': 'انتهت الجلسة، سجّل الدخول من جديد.',
+              },
+            })),
+            401,
+            headers: const {'content-type': 'application/json; charset=utf-8'},
+          );
+        }),
+      );
+
+      await expectLater(
+        client.fetchBookings(token: 'expired'),
+        throwsA(
+          isA<ApiException>()
+              .having((error) => error.isUnauthorized, 'isUnauthorized', isTrue)
+              .having(
+                (error) => error.message,
+                'message',
+                contains('انتهت الجلسة'),
+              ),
+        ),
       );
     });
   });

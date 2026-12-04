@@ -24,6 +24,7 @@ class _AfiatiTwoJourneysAppState extends State<AfiatiTwoJourneysApp> {
     super.initState();
     // تحميل اختياري من الخادم. عند غياب API_BASE_URL تبقى البيانات التجريبية.
     _state.loadCatalog();
+    _state.restoreSession();
   }
 
   @override

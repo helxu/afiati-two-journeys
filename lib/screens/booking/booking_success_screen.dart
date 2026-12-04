@@ -13,6 +13,8 @@ class BookingSuccessScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final live = booking.isServerBooking;
+
     return Scaffold(
       appBar: AppBar(title: const Text('تم إرسال الحجز')),
       body: SafeArea(
@@ -30,12 +32,14 @@ class BookingSuccessScreen extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 3),
-            const Reveal(
+            Reveal(
               index: 2,
               child: Text(
-                'احتفظ برقم الحجز التجريبي. لا يوجد إرسال حقيقي للعيادة في هذه النسخة.',
+                live
+                    ? 'احتفظ برقم الحجز. أرسلنا طلبك إلى العيادة، وسيظهر تحديث الحالة هنا.'
+                    : 'احتفظ برقم الحجز التجريبي. لا يوجد إرسال حقيقي للعيادة في هذه النسخة.',
                 textAlign: TextAlign.center,
-                style: TextStyle(
+                style: const TextStyle(
                   color: AppColors.muted,
                   fontSize: 11,
                   height: 1.7,
@@ -115,25 +119,29 @@ class BookingSuccessScreen extends StatelessWidget {
                 title: 'ماذا بعد؟',
                 subtitle: 'هذه هي الخطوات التي تظهر في تطبيقات الحجز الكبرى.',
                 child: Column(
-                  children: const [
+                  children: [
                     _TimelineRow(
                       icon: Icons.check_circle_rounded,
                       title: 'تم إرسال طلب الحجز',
-                      message: 'احتفظ برقم الحجز التجريبي للمتابعة.',
+                      message: live
+                          ? 'احتفظ برقم الحجز لمتابعة حالته في «حجوزاتي».'
+                          : 'احتفظ برقم الحجز التجريبي للمتابعة.',
                       done: true,
                     ),
                     _TimelineRow(
                       icon: Icons.hourglass_top_rounded,
                       title: 'بانتظار تأكيد العيادة',
-                      message:
-                          'في النسخة الحقيقية يصلك تأكيد أو اعتذار من العيادة.',
+                      message: live
+                          ? 'ستظهر حالة الحجز هنا بعد أن تؤكده العيادة.'
+                          : 'في النسخة الحقيقية يصلك تأكيد أو اعتذار من العيادة.',
                       active: true,
                     ),
                     _TimelineRow(
                       icon: Icons.notifications_active_outlined,
                       title: 'تذكير قبل الموعد',
-                      message:
-                          'التطبيقات الكبرى ترسل تذكيراً قبل الموعد بـ 24 ساعة.',
+                      message: live
+                          ? 'سيصلك تذكير داخل التطبيق قبل الموعد عندما يفعّله فريق العيادة.'
+                          : 'التطبيقات الكبرى ترسل تذكيراً قبل الموعد بـ 24 ساعة.',
                     ),
                   ],
                 ),
