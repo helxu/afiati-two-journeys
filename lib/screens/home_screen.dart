@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../app_state.dart';
-import '../demo_data.dart';
 import '../models.dart';
 import '../theme.dart';
 import '../ui/motion.dart';
@@ -20,10 +19,10 @@ class HomeScreen extends StatelessWidget {
     final activeCount =
         state.bookings.where((booking) => booking.isPending).length;
     final lastBooking = state.lastBooking;
-    final favoriteDoctors = demoDoctors
+    final favoriteDoctors = state.doctors
         .where((doctor) => state.isDoctorFavorite(doctor.id))
         .toList(growable: false);
-    final savedMedicines = demoMedicines
+    final savedMedicines = state.medicines
         .where((medicine) => state.isMedicineSaved(medicine.id))
         .toList(growable: false);
     final hasSaved = favoriteDoctors.isNotEmpty || savedMedicines.isNotEmpty;
@@ -403,12 +402,12 @@ class _WelcomeHero extends StatelessWidget {
                         children: [
                           StatPill(
                             icon: Icons.medical_services_outlined,
-                            label: '${demoDoctors.length} أطباء',
+                            label: '${state.doctors.length} أطباء',
                             light: true,
                           ),
                           StatPill(
                             icon: Icons.medication_outlined,
-                            label: '${demoMedicines.length} علاجاً',
+                            label: '${state.medicines.length} علاجاً',
                             light: true,
                           ),
                           if (totalBookings > 0)

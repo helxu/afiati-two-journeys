@@ -27,8 +27,8 @@ class _MedicineSearchScreenState extends State<MedicineSearchScreen> {
   bool get _hasFilters =>
       _query.isNotEmpty || _city != allOption || _sort != MedicineSort.bestMatch;
 
-  List<Medicine> get _results => searchMedicines(
-        demoMedicines,
+  List<Medicine> _results(List<Medicine> medicines) => searchMedicines(
+        medicines,
         _query,
         city: _city,
         sort: _sort,
@@ -59,7 +59,7 @@ class _MedicineSearchScreenState extends State<MedicineSearchScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final results = _results;
+    final results = _results(AppScope.of(context).medicines);
     final state = AppScope.of(context);
 
     return Scaffold(
