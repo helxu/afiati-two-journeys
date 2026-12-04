@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../api/api_client.dart';
 import '../app_state.dart';
 import '../demo_data.dart';
 import '../logic.dart';
@@ -335,15 +336,64 @@ class _ResultHeader extends StatelessWidget {
   }
 }
 
-class DoctorProfileScreen extends StatelessWidget {
+class DoctorProfileScreen extends StatefulWidget {
   const DoctorProfileScreen({super.key, required this.doctor});
 
   final Doctor doctor;
 
   @override
+  State<DoctorProfileScreen> createState() => _DoctorProfileScreenState();
+}
+
+class _DoctorProfileScreenState extends State<DoctorProfileScreen> {
+  DoctorDetail? _detail;
+  bool _loadingDetail = false;
+  String? _detailError;
+  bool _requestedDetail = false;
+
+  Doctor get doctor => widget.doctor;
+
+  bool get _hasLiveSlots => _detail != null && _detail!.slots.isNotEmpty;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_requestedDetail) return;
+    final state = AppScope.of(context);
+    if (state.usingApi) {
+      _requestedDetail = true;
+      _loadDetail();
+    }
+  }
+
+  Future<void> _loadDetail() async {
+    final state = AppScope.of(context);
+    setState(() {
+      _loadingDetail = true;
+      _detailError = null;
+    });
+
+    try {
+      final detail = await state.loadDoctorDetail(doctor.id);
+      if (!mounted) return;
+      setState(() => _detail = detail);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _detailError = error.message);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _detailError = 'تعذر تحميل مواعيد الطبيب.');
+    } finally {
+      if (mounted) setState(() => _loadingDetail = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
     final state = AppScope.of(context);
     final isFavorite = state.isDoctorFavorite(doctor.id);
+    final live = state.usingApi;
+    final canBook = !live || _hasLiveSlots;
 
     return Scaffold(
       appBar: AppBar(
@@ -428,12 +478,19 @@ class DoctorProfileScreen extends StatelessWidget {
               index: 3,
               child: TitledCard(
                 title: 'تقييمات المرضى',
-                subtitle: '${doctor.reviewCount} تقييم تجريبي · '
-                    'التقييم العام ${doctor.rating} من 5',
+                subtitle: live
+                    ? (doctor.reviewCount > 0
+                        ? '${doctor.reviewCount} تقييم · '
+                            'التقييم العام ${doctor.rating} من 5'
+                        : 'لا توجد تقييمات منشورة بعد.')
+                    : '${doctor.reviewCount} تقييم تجريبي · '
+                        'التقييم العام ${doctor.rating} من 5',
                 child: doctor.reviews.isEmpty
-                    ? const Text(
-                        'لا توجد مراجعات مكتوبة لهذا الطبيب في البيانات التجريبية.',
-                        style: TextStyle(
+                    ? Text(
+                        live
+                            ? 'لا توجد مراجعات منشورة لهذا الطبيب بعد.'
+                            : 'لا توجد مراجعات مكتوبة لهذا الطبيب في البيانات التجريبية.',
+                        style: const TextStyle(
                           color: AppColors.muted,
                           fontSize: 11,
                           height: 1.7,
@@ -452,41 +509,20 @@ class DoctorProfileScreen extends StatelessWidget {
               index: 3,
               child: TitledCard(
                 title: 'أوقات متاحة',
-                subtitle: 'أوقات تجريبية للاختيار داخل النموذج.',
-                child: Wrap(
-                  spacing: 7,
-                  runSpacing: 7,
-                  children: bookingTimes.map((time) {
-                    return Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 7,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.primarySoft,
-                        borderRadius: BorderRadius.circular(9),
-                        border: Border.all(color: const Color(0xFFCCE9E0)),
-                      ),
-                      child: Text(
-                        time,
-                        style: const TextStyle(
-                          color: AppColors.primaryDeep,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    );
-                  }).toList(growable: false),
-                ),
+                subtitle: live
+                    ? 'مواعيد محدّثة من العيادة عبر خادم عافيتي.'
+                    : 'أوقات تجريبية للاختيار داخل النموذج.',
+                child: _availabilityContent(state),
               ),
             ),
             const SizedBox(height: 12),
-            const Reveal(
+            Reveal(
               index: 4,
               child: HintCard(
                 title: 'قبل الحجز',
-                message:
-                    'راجع التخصص والمدينة وأيام الدوام. الحجز هنا تجريبي ويُحفظ داخل جلسة التطبيق فقط.',
+                message: live
+                    ? 'راجع التخصص والمدينة والمواعيد. عند التأكيد يُرسل طلبك إلى العيادة ويظهر في «حجوزاتي».'
+                    : 'راجع التخصص والمدينة وأيام الدوام. الحجز هنا تجريبي ويُحفظ داخل جلسة التطبيق فقط.',
                 icon: Icons.event_available_outlined,
               ),
             ),
@@ -502,18 +538,165 @@ class DoctorProfileScreen extends StatelessWidget {
             border: Border(top: BorderSide(color: AppColors.line)),
           ),
           child: FilledButton(
-            onPressed: () => _openBooking(context, doctor),
-            child: const Text('احجز موعداً'),
+            onPressed: _loadingDetail || !canBook
+                ? null
+                : () => _openBooking(context, doctor, _detail),
+            child: Text(
+              live && _detailError != null
+                  ? 'تعذر تحميل المواعيد'
+                  : live && !_hasLiveSlots
+                      ? (_loadingDetail ? 'جارٍ تحميل المواعيد…' : 'لا توجد مواعيد متاحة')
+                      : 'احجز موعداً',
+            ),
           ),
         ),
       ),
     );
   }
 
-  void _openBooking(BuildContext context, Doctor doctor) {
+  Widget _availabilityContent(AppState state) {
+    if (!state.usingApi) {
+      return Wrap(
+        spacing: 7,
+        runSpacing: 7,
+        children: bookingTimes.map((time) {
+          return Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+            decoration: BoxDecoration(
+              color: AppColors.primarySoft,
+              borderRadius: BorderRadius.circular(9),
+              border: Border.all(color: const Color(0xFFCCE9E0)),
+            ),
+            child: Text(
+              time,
+              style: const TextStyle(
+                color: AppColors.primaryDeep,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          );
+        }).toList(growable: false),
+      );
+    }
+
+    if (_loadingDetail) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 12),
+        child: Center(
+          child: SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(strokeWidth: 2.2),
+          ),
+        ),
+      );
+    }
+
+    if (_detailError != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            _detailError!,
+            style: const TextStyle(
+              color: AppColors.danger,
+              fontSize: 11,
+              height: 1.6,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 6),
+          TextButton.icon(
+            onPressed: _loadDetail,
+            icon: const Icon(Icons.refresh_rounded, size: 17),
+            label: const Text('إعادة المحاولة'),
+          ),
+        ],
+      );
+    }
+
+    final slots = _detail?.slots ?? const <DoctorSlot>[];
+    if (slots.isEmpty) {
+      return const Text(
+        'لا توجد مواعيد متاحة حالياً. جرّب لاحقاً أو اختر طبيباً آخر.',
+        style: TextStyle(
+          color: AppColors.muted,
+          fontSize: 11,
+          height: 1.7,
+        ),
+      );
+    }
+
+    final grouped = <String, List<DoctorSlot>>{};
+    for (final slot in slots) {
+      grouped.putIfAbsent(slot.date, () => <DoctorSlot>[]).add(slot);
+    }
+    final dates = grouped.keys.toList()..sort();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Wrap(
+          spacing: 7,
+          runSpacing: 7,
+          children: [
+            for (final date in dates.take(7))
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.primarySoft,
+                  borderRadius: BorderRadius.circular(9),
+                  border: Border.all(color: const Color(0xFFCCE9E0)),
+                ),
+                child: Text(
+                  '${formatSlotDateLabel(date)} · '
+                  '${grouped[date]!.length} مواعيد',
+                  style: const TextStyle(
+                    color: AppColors.primaryDeep,
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        const Text(
+          'اختر الموعد في الخطوة التالية. المواعيد بتوقيت عدن.',
+          style: TextStyle(
+            color: AppColors.muted,
+            fontSize: 10,
+            height: 1.6,
+          ),
+        ),
+        if ((_detail?.clinicPhone ?? '').isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            'للتواصل مع العيادة: ${_detail!.clinicPhone}',
+            textDirection: TextDirection.rtl,
+            style: const TextStyle(
+              color: AppColors.muted,
+              fontSize: 10,
+              height: 1.6,
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  void _openBooking(
+    BuildContext context,
+    Doctor doctor,
+    DoctorDetail? detail,
+  ) {
     Navigator.of(context).push(
       AppPageRoute<void>(
-        builder: (_) => BookingScreen(doctor: doctor),
+        builder: (_) => BookingScreen(doctor: doctor, detail: detail),
       ),
     );
   }

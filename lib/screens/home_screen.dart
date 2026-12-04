@@ -6,6 +6,8 @@ import '../theme.dart';
 import '../ui/motion.dart';
 import '../widgets.dart';
 import '../widgets/brand.dart';
+import 'account_screen.dart';
+import 'auth_screen.dart';
 import 'booking_screens.dart';
 import 'doctor_screens.dart';
 import 'medicine_screens.dart';
@@ -35,7 +37,9 @@ class HomeScreen extends StatelessWidget {
             Reveal(
               child: _BrandHeader(
                 activeCount: activeCount,
+                loggedIn: state.isLoggedIn,
                 onBookings: () => _openBookings(context),
+                onAccount: () => _openAccount(context),
               ),
             ),
             const SizedBox(height: 16),
@@ -187,6 +191,24 @@ class HomeScreen extends StatelessWidget {
     );
   }
 
+  Future<void> _openAccount(BuildContext context) async {
+    final state = AppScope.of(context);
+    if (!state.isLoggedIn) {
+      final loggedIn = await Navigator.of(context).push<bool>(
+        AppPageRoute<bool>(builder: (_) => const AuthScreen()),
+      );
+      if (loggedIn == true) {
+        await state.refreshBookings(silent: true);
+      }
+      return;
+    }
+
+    if (!context.mounted) return;
+    Navigator.of(context).push(
+      AppPageRoute<void>(builder: (_) => const AccountScreen()),
+    );
+  }
+
   void _openDoctors(BuildContext context) {
     Navigator.of(context).push(
       AppPageRoute<void>(builder: (_) => const DoctorSearchScreen()),
@@ -219,11 +241,15 @@ class HomeScreen extends StatelessWidget {
 class _BrandHeader extends StatelessWidget {
   const _BrandHeader({
     required this.activeCount,
+    required this.loggedIn,
     required this.onBookings,
+    required this.onAccount,
   });
 
   final int activeCount;
+  final bool loggedIn;
   final VoidCallback onBookings;
+  final VoidCallback onAccount;
 
   @override
   Widget build(BuildContext context) {
@@ -250,6 +276,33 @@ class _BrandHeader extends StatelessWidget {
             ],
           ),
         ),
+        Material(
+          color: Colors.transparent,
+          child: InkWell(
+            onTap: onAccount,
+            borderRadius: BorderRadius.circular(999),
+            child: Container(
+              width: 36,
+              height: 36,
+              decoration: BoxDecoration(
+                color: loggedIn ? AppColors.primarySoft : Colors.white,
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: loggedIn ? const Color(0xFFBCE4D8) : AppColors.line,
+                ),
+              ),
+              alignment: Alignment.center,
+              child: Icon(
+                loggedIn
+                    ? Icons.person_rounded
+                    : Icons.person_outline_rounded,
+                size: 19,
+                color: AppColors.primary,
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
         Material(
           color: Colors.transparent,
           child: InkWell(

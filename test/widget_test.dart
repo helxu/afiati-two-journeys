@@ -1,6 +1,7 @@
 import 'package:afiati_two_journeys/main.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 /// يستخدم مقاس هاتف حقيقي حتى لا تسقط الأزرار خارج الشاشة الافتراضية 800×600.
 void _usePhoneViewport(WidgetTester tester) {
@@ -50,6 +51,10 @@ Future<void> _enter(
 }
 
 void main() {
+  setUp(() {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+  });
+
   testWidgets('شاشة الدخول تنتقل إلى الرحلتين الأساسيتين', (tester) async {
     _usePhoneViewport(tester);
     await tester.pumpWidget(const AfiatiTwoJourneysApp());

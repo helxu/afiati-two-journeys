@@ -30,10 +30,118 @@ abstract final class BookingStatus {
   static const pending = 'بانتظار تأكيد العيادة';
   static const cancelled = 'ملغي';
   static const confirmed = 'مؤكد';
+  static const rejected = 'مرفوض';
+  static const completed = 'مكتمل';
+  static const noShow = 'لم يحضر';
+  static const expired = 'منتهي';
+
+  static String fromApi(String status) => switch (status) {
+        'confirmed' => confirmed,
+        'cancelled' => cancelled,
+        'rejected' => rejected,
+        'completed' => completed,
+        'no_show' => noShow,
+        'expired' => expired,
+        _ => pending,
+      };
 
   static bool isPending(String status) => status.startsWith(pendingPrefix);
-  static bool isCancelled(String status) => status.contains(cancelled);
-  static bool isConfirmed(String status) => status.contains(confirmed);
+  static bool isCancelled(String status) =>
+      status.contains(cancelled) ||
+      status.contains(rejected) ||
+      status.contains(expired);
+  static bool isConfirmed(String status) =>
+      status.contains(confirmed) || status.contains(completed);
+}
+
+/// موعد متاح لطبيب كما يعيده الخادم.
+class DoctorSlot {
+  const DoctorSlot({
+    required this.id,
+    required this.date,
+    required this.time,
+    this.status = 'open',
+  });
+
+  final int id;
+  final String date;
+  final String time;
+  final String status;
+
+  bool get isOpen => status == 'open';
+
+  String get dateLabel => formatSlotDateLabel(date);
+  String get timeLabel => formatSlotTimeLabel(time);
+}
+
+/// تفاصيل الطبيب العامة مع مواعيده المتاحة.
+class DoctorDetail {
+  const DoctorDetail({
+    required this.doctor,
+    required this.clinicPhone,
+    required this.slots,
+  });
+
+  final Doctor doctor;
+  final String clinicPhone;
+  final List<DoctorSlot> slots;
+}
+
+class AuthUser {
+  const AuthUser({
+    required this.id,
+    required this.name,
+    required this.phone,
+    required this.role,
+  });
+
+  final int id;
+  final String name;
+  final String phone;
+  final String role;
+}
+
+class AuthSession {
+  const AuthSession({
+    required this.token,
+    required this.expiresAt,
+    required this.user,
+  });
+
+  final String token;
+  final DateTime expiresAt;
+  final AuthUser user;
+
+  bool get isExpired => expiresAt.isBefore(DateTime.now());
+}
+
+/// يعرض تاريخ الموعد بصيغة عربية قصيرة مع إبقاء التاريخ الأصلي.
+String formatSlotDateLabel(String isoDate) {
+  final parsed = DateTime.tryParse(isoDate);
+  if (parsed == null) return isoDate;
+
+  final now = DateTime.now();
+  final today = DateTime(now.year, now.month, now.day);
+  final day = DateTime(parsed.year, parsed.month, parsed.day);
+  final short = '${parsed.day.toString().padLeft(2, '0')}/'
+      '${parsed.month.toString().padLeft(2, '0')}';
+
+  final difference = day.difference(today).inDays;
+  if (difference == 0) return 'اليوم $short';
+  if (difference == 1) return 'غداً $short';
+  return short;
+}
+
+/// يحوّل 14:30 إلى 2:30 م.
+String formatSlotTimeLabel(String raw) {
+  final parts = raw.split(':');
+  if (parts.length < 2) return raw;
+  final hour = int.tryParse(parts[0]);
+  final minute = int.tryParse(parts[1]);
+  if (hour == null || minute == null) return raw;
+  final period = hour >= 12 ? 'م' : 'ص';
+  final hour12 = hour % 12 == 0 ? 12 : hour % 12;
+  return '$hour12:${minute.toString().padLeft(2, '0')} $period';
 }
 
 class DoctorReview {
@@ -181,9 +289,16 @@ class Booking {
     required this.phone,
     required this.status,
     required this.createdAt,
+    this.serverId,
+    this.slotId,
   });
 
+  /// رقم الحجز المرجعي الظاهر للمستخدم (مثل AF-261204-001).
   final String id;
+
+  /// معرّف الحجز في الخادم، ويكون فارغاً للحجوزات التجريبية المحلية.
+  final String? serverId;
+  final int? slotId;
   final String doctorId;
   final String doctorName;
   final String specialty;
@@ -196,9 +311,13 @@ class Booking {
   final String status;
   final DateTime createdAt;
 
+  bool get isServerBooking => serverId != null;
+
   Booking copyWith({String? status}) {
     return Booking(
       id: id,
+      serverId: serverId,
+      slotId: slotId,
       doctorId: doctorId,
       doctorName: doctorName,
       specialty: specialty,

@@ -27,45 +27,11 @@ String _nextAvailableLabel(Object? nextSlot) {
   final time = _string(nextSlot['slotTime']);
   if (date.isEmpty && time.isEmpty) return 'حسب الدوام';
 
-  // واجهة تجريبية: نبسّط العرض بدون منطق مناطق زمنية معقد.
-  final dateLabel = switch (date) {
-    '' => '',
-    _ when _isToday(date) => 'اليوم',
-    _ when _isTomorrow(date) => 'غداً',
-    _ => date,
-  };
-
-  final timeLabel = _formatTimeLabel(time);
+  final dateLabel = formatSlotDateLabel(date);
+  final timeLabel = formatSlotTimeLabel(time);
   if (dateLabel.isEmpty) return timeLabel.isEmpty ? 'حسب الدوام' : timeLabel;
   if (timeLabel.isEmpty) return dateLabel;
   return '$dateLabel · $timeLabel';
-}
-
-bool _isToday(String isoDate) {
-  final now = DateTime.now();
-  final today =
-      '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-  return isoDate == today;
-}
-
-bool _isTomorrow(String isoDate) {
-  final now = DateTime.now().add(const Duration(days: 1));
-  final tomorrow =
-      '${now.year.toString().padLeft(4, '0')}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
-  return isoDate == tomorrow;
-}
-
-String _formatTimeLabel(String raw) {
-  if (raw.isEmpty) return '';
-  final parts = raw.split(':');
-  if (parts.length < 2) return raw;
-  final hour = int.tryParse(parts[0]);
-  final minute = int.tryParse(parts[1]);
-  if (hour == null || minute == null) return raw;
-  final period = hour >= 12 ? 'م' : 'ص';
-  final hour12 = hour % 12 == 0 ? 12 : hour % 12;
-  final minuteText = minute.toString().padLeft(2, '0');
-  return '$hour12:$minuteText $period';
 }
 
 String _offerUpdatedLabel(Object? value) {
@@ -131,5 +97,74 @@ Medicine medicineFromApi(Map<String, dynamic> json) {
     strength: _string(json['strength'], ''),
     company: _string(json['company'], ''),
     offers: offers,
+  );
+}
+
+DoctorSlot doctorSlotFromApi(Map<String, dynamic> json) {
+  return DoctorSlot(
+    id: _int(json['id']),
+    date: _string(json['slotDate']),
+    time: _string(json['slotTime']),
+    status: _string(json['status'], 'open'),
+  );
+}
+
+DoctorDetail doctorDetailFromApi(Map<String, dynamic> json) {
+  final slotsRaw = json['slots'];
+  final slots = slotsRaw is List
+      ? slotsRaw
+          .whereType<Map<String, dynamic>>()
+          .map(doctorSlotFromApi)
+          .toList(growable: false)
+      : const <DoctorSlot>[];
+
+  return DoctorDetail(
+    doctor: doctorFromApi(json),
+    clinicPhone: _string(json['clinicPhone']),
+    slots: slots,
+  );
+}
+
+Booking bookingFromApi(Map<String, dynamic> json) {
+  final createdAt = DateTime.tryParse(_string(json['createdAt']))?.toLocal();
+  final serverId = _int(json['id']);
+
+  return Booking(
+    id: _string(json['publicId'], serverId > 0 ? '$serverId' : 'حجز'),
+    serverId: serverId > 0 ? '$serverId' : null,
+    slotId: _int(json['slotId']) > 0 ? _int(json['slotId']) : null,
+    doctorId: _string(json['doctorId']),
+    doctorName: _string(json['doctorName'], 'طبيب'),
+    specialty: _string(json['specialty'], 'تخصص'),
+    city: _string(json['city'], 'عدن'),
+    fee: _int(json['fee']),
+    date: formatSlotDateLabel(_string(json['slotDate'])),
+    time: formatSlotTimeLabel(_string(json['slotTime'])),
+    patientName: _string(json['patientName']),
+    phone: _string(json['phone']),
+    status: BookingStatus.fromApi(_string(json['status'], 'pending')),
+    createdAt: createdAt ?? DateTime.now(),
+  );
+}
+
+AuthSession authSessionFromApi(
+  Map<String, dynamic> json, {
+  String? token,
+}) {
+  final userRaw = json['user'];
+  final user = userRaw is Map<String, dynamic>
+      ? AuthUser(
+          id: _int(userRaw['id']),
+          name: _string(userRaw['name'], 'مستخدم'),
+          phone: _string(userRaw['phone']),
+          role: _string(userRaw['role'], 'patient'),
+        )
+      : const AuthUser(id: 0, name: 'مستخدم', phone: '', role: 'patient');
+
+  return AuthSession(
+    token: _string(json['token'], token ?? ''),
+    expiresAt: DateTime.tryParse(_string(json['expiresAt']))?.toUtc() ??
+        DateTime.now().toUtc().add(const Duration(days: 30)),
+    user: user,
   );
 }
