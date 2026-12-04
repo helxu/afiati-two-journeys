@@ -19,9 +19,22 @@ Future<void> _openApp(WidgetTester tester) async {
 }
 
 /// يضمن ظهور العنصر قبل الضغط عليه، ثم ينتظر انتهاء الحركة.
-Future<void> _tap(WidgetTester tester, Finder finder) async {
+/// إن لم يكن العنصر مبنيّاً بعد داخل قائمة كسولة، يمرّر حتى يظهر.
+Future<void> _reveal(WidgetTester tester, Finder finder) async {
+  if (finder.evaluate().isEmpty) {
+    await tester.scrollUntilVisible(
+      finder,
+      240,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.pumpAndSettle();
+  }
   await tester.ensureVisible(finder);
   await tester.pumpAndSettle();
+}
+
+Future<void> _tap(WidgetTester tester, Finder finder) async {
+  await _reveal(tester, finder);
   await tester.tap(finder);
   await tester.pumpAndSettle();
 }
@@ -31,8 +44,7 @@ Future<void> _enter(
   Finder finder,
   String text,
 ) async {
-  await tester.ensureVisible(finder);
-  await tester.pumpAndSettle();
+  await _reveal(tester, finder);
   await tester.enterText(finder, text);
   await tester.pumpAndSettle();
 }
