@@ -1112,9 +1112,9 @@ components:
         slotDate: { type: string, format: date, example: '2026-12-05' }
         slotTime: { type: string, example: '10:30' }
         status: { type: string, enum: [open, booked, closed] }
-    PublicDoctor:
+    PublicDoctorBase:
       type: object
-      required: [id, name, specialty, fee, experience, rating, days, bio, city, area, clinicId, clinicName, clinicAddress, nextSlot, openSlotCount]
+      required: [id, name, specialty, fee, experience, rating, days, bio, city, area, clinicId, clinicName, clinicAddress]
       properties:
         id: { type: integer }
         name: { type: string }
@@ -1129,11 +1129,17 @@ components:
         city: { type: string }
         area: { type: string }
         clinicAddress: { type: string }
-        nextSlot: { oneOf: [{ $ref: '#/components/schemas/DoctorSlot' }, { type: 'null' }] }
-        openSlotCount: { type: integer, minimum: 0 }
+    PublicDoctor:
+      allOf:
+        - $ref: '#/components/schemas/PublicDoctorBase'
+        - type: object
+          required: [nextSlot, openSlotCount]
+          properties:
+            nextSlot: { oneOf: [{ $ref: '#/components/schemas/DoctorSlot' }, { type: 'null' }] }
+            openSlotCount: { type: integer, minimum: 0 }
     PublicDoctorDetail:
       allOf:
-        - $ref: '#/components/schemas/PublicDoctor'
+        - $ref: '#/components/schemas/PublicDoctorBase'
         - type: object
           required: [clinicPhone, slots]
           properties:
