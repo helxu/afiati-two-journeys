@@ -1,52 +1,10 @@
-import { createApp } from './app.js';
-import { config } from './config.js';
+import http from 'node:http';
+import { getApp } from './app.js';
+import config from './config.js';
 
-let app;
+const app = await getApp(config);
+const server = http.createServer(app);
 
-try {
-  app = createApp();
-} catch (error) {
-  console.error('[afiati] failed to start', error);
-  process.exitCode = 1;
-  throw error;
-}
-
-app.server.on('error', (error) => {
-  console.error('[afiati] server error', error);
-  process.exitCode = 1;
-});
-
-app.server.listen(config.port, config.host, () => {
-  console.log(JSON.stringify({
-    at: new Date().toISOString(),
-    service: 'afiati-platform',
-    url: `http://${config.host}:${config.port}`,
-    env: config.env,
-    demoMode: config.demoMode,
-    dbPath: config.dbPath,
-  }));
-  if (config.demoMode) {
-    console.log('[afiati] demo mode is ON. Do not expose demo accounts publicly.');
-  }
-});
-
-let shuttingDown = false;
-
-async function shutdown(signal) {
-  if (shuttingDown) return;
-  shuttingDown = true;
-  console.log(JSON.stringify({ at: new Date().toISOString(), event: 'shutdown', signal }));
-  try {
-    await app.close();
-    process.exit(0);
-  } catch (error) {
-    console.error('[afiati] shutdown failed', error);
-    process.exit(1);
-  }
-}
-
-process.on('SIGINT', () => shutdown('SIGINT'));
-process.on('SIGTERM', () => shutdown('SIGTERM'));
-process.on('unhandledRejection', (reason) => {
-  console.error('[afiati] unhandled rejection', reason);
+server.listen(config.PORT, config.HOST, () => {
+  console.log(`Server running at http://${config.HOST}:${config.PORT}/`);
 });

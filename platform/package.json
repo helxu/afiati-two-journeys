@@ -14,5 +14,10 @@
     "check": "node scripts/check-syntax.js",
     "reset": "node scripts/reset-demo.js",
     "backup": "node scripts/backup.js"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "knex": "^3.3.0",
+    "pg": "^8.23.1"
   }
 }
