@@ -1,12 +1,10 @@
 import test, { before, after } from 'node:test';
 import assert from 'node:assert/strict';
-import http from 'node:http'; // استيراد http
-import { getApp } from '../src/app.js';
+import { createApp } from '../src/app.js';
 import { DEMO_ACCOUNTS } from '../src/seed.js';
 import { checkRateLimit, resetRateLimits } from '../src/security.js';
 
 let app;
-let server;
 let base;
 const tokens = {};
 const registered = {};
@@ -45,7 +43,7 @@ async function loginDemo(key) {
 }
 
 before(async () => {
-  app = await getApp({ // لا تغيير هنا
+  app = createApp({
     dbPath: ':memory:',
     config: {
       seedDemo: true,
@@ -56,14 +54,12 @@ before(async () => {
       sessionTtlMs: 60 * 60 * 1000,
     },
   });
-  // تصحيح إعداد الخادم
-  server = http.createServer(app);
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  base = `http://127.0.0.1:${server.address().port}`;
+  await new Promise((resolve) => app.server.listen(0, '127.0.0.1', resolve));
+  base = `http://127.0.0.1:${app.server.address().port}`;
 });
 
 after(async () => {
-  await new Promise(resolve => server.close(resolve));
+  await app.close();
 });
 
 test('منصة عافيتي — تدفق API كامل', { concurrency: false }, async (t) => {
