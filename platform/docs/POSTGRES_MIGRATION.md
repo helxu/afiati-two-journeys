@@ -71,3 +71,5 @@ All ten patient handlers now use the shared SQLite/PostgreSQL compatibility laye
 ## Phase 3D: clinic dashboard migration
 
 All 19 clinic routes now use the shared query adapter, including profiles, resubmission, stats, doctor CRUD, slot management and booking decisions. Mutations run within a single transaction with account/provider locks and lock booking rows before transitions. Slot insertion uses a targeted unique-conflict clause; deletion preserves booking history; disabled doctors cannot receive new slots. The tests run each clinic handler against a restricted PostgreSQL role, cover tenant isolation, slot duplicates, concurrent cancellation/rejection, notes, stats and the full booking lifecycle. This is still handler-level integration. Pharmacy/admin routes and production startup remain pending.
+
+Account and provider locks use PostgreSQL NO KEY UPDATE when only non-key fields or session state change. This permits foreign-key key-share checks for notifications and audit records. Booking writes acquire clinic, doctor and slot locks in parent-first order to reduce deadlock risk. The cross-role cancellation/rejection test remains the release check.

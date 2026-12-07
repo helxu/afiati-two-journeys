@@ -109,7 +109,7 @@ export const clinicRoutes = [
     async handler({ db, body, user, context, send }) {
       const reply = (status, payload) => ({ status, payload });
       const response = await atomicWorkflow(db, function* (tx) {
-        const account = yield statement(tx, "SELECT id FROM users WHERE id = ? AND role = 'clinic' AND status = 'active'" + lockClause(tx)).get(user.id);
+        const account = yield statement(tx, "SELECT id FROM users WHERE id = ? AND role = 'clinic' AND status = 'active'" + lockClause(tx, ' FOR NO KEY UPDATE')).get(user.id);
         assert(account, 403, 'FORBIDDEN', 'الحساب غير متاح');
         const clinic = yield getClinicByUserId(tx, user.id, { lock: true });
         assert(clinic, 404, 'CLINIC_NOT_FOUND', 'لا يوجد ملف عيادة لهذا الحساب');
@@ -146,7 +146,7 @@ export const clinicRoutes = [
     async handler({ db, user, context, send }) {
       const reply = (status, payload) => ({ status, payload });
       const response = await atomicWorkflow(db, function* (tx) {
-        const account = yield statement(tx, "SELECT id FROM users WHERE id = ? AND role = 'clinic' AND status = 'active'" + lockClause(tx)).get(user.id);
+        const account = yield statement(tx, "SELECT id FROM users WHERE id = ? AND role = 'clinic' AND status = 'active'" + lockClause(tx, ' FOR NO KEY UPDATE')).get(user.id);
         assert(account, 403, 'FORBIDDEN', 'الحساب غير متاح');
         const clinic = yield getClinicByUserId(tx, user.id, { lock: true });
         assert(clinic, 404, 'CLINIC_NOT_FOUND', 'لا يوجد ملف عيادة لهذا الحساب');
@@ -243,7 +243,7 @@ export const clinicRoutes = [
     async handler({ db, body, user, context, send }) {
       const reply = (status, payload) => ({ status, payload });
       const response = await atomicWorkflow(db, function* (tx) {
-        const account = yield statement(tx, "SELECT id FROM users WHERE id = ? AND role = 'clinic' AND status = 'active'" + lockClause(tx)).get(user.id);
+        const account = yield statement(tx, "SELECT id FROM users WHERE id = ? AND role = 'clinic' AND status = 'active'" + lockClause(tx, ' FOR NO KEY UPDATE')).get(user.id);
         assert(account, 403, 'FORBIDDEN', 'الحساب غير متاح');
         const clinic = yield requireVerifiedClinic(tx, user, { lock: true });
         const data = validateDoctorInput(body);
@@ -281,7 +281,7 @@ export const clinicRoutes = [
     async handler({ db, body, user, params, context, send }) {
       const reply = (status, payload) => ({ status, payload });
       const response = await atomicWorkflow(db, function* (tx) {
-        const account = yield statement(tx, "SELECT id FROM users WHERE id = ? AND role = 'clinic' AND status = 'active'" + lockClause(tx)).get(user.id);
+        const account = yield statement(tx, "SELECT id FROM users WHERE id = ? AND role = 'clinic' AND status = 'active'" + lockClause(tx, ' FOR NO KEY UPDATE')).get(user.id);
         assert(account, 403, 'FORBIDDEN', 'الحساب غير متاح');
         const clinic = yield requireVerifiedClinic(tx, user, { lock: true });
         const doctorId = intValue(params.id, 'id', { min: 1 });
@@ -338,7 +338,7 @@ export const clinicRoutes = [
     async handler({ db, user, params, context, send }) {
       const reply = (status, payload) => ({ status, payload });
       const response = await atomicWorkflow(db, function* (tx) {
-        const account = yield statement(tx, "SELECT id FROM users WHERE id = ? AND role = 'clinic' AND status = 'active'" + lockClause(tx)).get(user.id);
+        const account = yield statement(tx, "SELECT id FROM users WHERE id = ? AND role = 'clinic' AND status = 'active'" + lockClause(tx, ' FOR NO KEY UPDATE')).get(user.id);
         assert(account, 403, 'FORBIDDEN', 'الحساب غير متاح');
         const clinic = yield requireVerifiedClinic(tx, user, { lock: true });
         const doctorId = intValue(params.id, 'id', { min: 1 });
@@ -385,7 +385,7 @@ export const clinicRoutes = [
     async handler({ db, body, user, config, context, send }) {
       const reply = (status, payload) => ({ status, payload });
       const response = await atomicWorkflow(db, function* (tx) {
-        const account = yield statement(tx, "SELECT id FROM users WHERE id = ? AND role = 'clinic' AND status = 'active'" + lockClause(tx)).get(user.id);
+        const account = yield statement(tx, "SELECT id FROM users WHERE id = ? AND role = 'clinic' AND status = 'active'" + lockClause(tx, ' FOR NO KEY UPDATE')).get(user.id);
         assert(account, 403, 'FORBIDDEN', 'الحساب غير متاح');
         const clinic = yield requireVerifiedClinic(tx, user, { lock: true });
         const doctorId = intValue(body.doctorId, 'doctorId', { min: 1 });
@@ -431,7 +431,7 @@ export const clinicRoutes = [
     async handler({ db, user, params, context, send }) {
       const reply = (status, payload) => ({ status, payload });
       const response = await atomicWorkflow(db, function* (tx) {
-        const account = yield statement(tx, "SELECT id FROM users WHERE id = ? AND role = 'clinic' AND status = 'active'" + lockClause(tx)).get(user.id);
+        const account = yield statement(tx, "SELECT id FROM users WHERE id = ? AND role = 'clinic' AND status = 'active'" + lockClause(tx, ' FOR NO KEY UPDATE')).get(user.id);
         assert(account, 403, 'FORBIDDEN', 'الحساب غير متاح');
         const clinic = yield requireVerifiedClinic(tx, user, { lock: true });
         const slotId = intValue(params.id, 'id', { min: 1 });
@@ -501,7 +501,7 @@ export const clinicRoutes = [
     async handler({ db, user, params, context, send }) {
       const reply = (status, payload) => ({ status, payload });
       const response = await atomicWorkflow(db, function* (tx) {
-        const account = yield statement(tx, "SELECT id FROM users WHERE id = ? AND role = 'clinic' AND status = 'active'" + lockClause(tx)).get(user.id);
+        const account = yield statement(tx, "SELECT id FROM users WHERE id = ? AND role = 'clinic' AND status = 'active'" + lockClause(tx, ' FOR NO KEY UPDATE')).get(user.id);
         assert(account, 403, 'FORBIDDEN', 'الحساب غير متاح');
         const clinic = yield requireVerifiedClinic(tx, user, { lock: true });
         const bookingId = intValue(params.id, 'id', { min: 1 });
@@ -537,7 +537,7 @@ export const clinicRoutes = [
     async handler({ db, body, user, params, context, send }) {
       const reply = (status, payload) => ({ status, payload });
       const response = await atomicWorkflow(db, function* (tx) {
-        const account = yield statement(tx, "SELECT id FROM users WHERE id = ? AND role = 'clinic' AND status = 'active'" + lockClause(tx)).get(user.id);
+        const account = yield statement(tx, "SELECT id FROM users WHERE id = ? AND role = 'clinic' AND status = 'active'" + lockClause(tx, ' FOR NO KEY UPDATE')).get(user.id);
         assert(account, 403, 'FORBIDDEN', 'الحساب غير متاح');
         const clinic = yield requireVerifiedClinic(tx, user, { lock: true });
         const bookingId = intValue(params.id, 'id', { min: 1 });
@@ -577,7 +577,7 @@ export const clinicRoutes = [
     async handler({ db, body, user, params, config, context, send }) {
       const reply = (status, payload) => ({ status, payload });
       const response = await atomicWorkflow(db, function* (tx) {
-        const account = yield statement(tx, "SELECT id FROM users WHERE id = ? AND role = 'clinic' AND status = 'active'" + lockClause(tx)).get(user.id);
+        const account = yield statement(tx, "SELECT id FROM users WHERE id = ? AND role = 'clinic' AND status = 'active'" + lockClause(tx, ' FOR NO KEY UPDATE')).get(user.id);
         assert(account, 403, 'FORBIDDEN', 'الحساب غير متاح');
         const clinic = yield requireVerifiedClinic(tx, user, { lock: true });
         const bookingId = intValue(params.id, 'id', { min: 1 });
@@ -628,7 +628,7 @@ export const clinicRoutes = [
     async handler({ db, user, params, context, send }) {
       const reply = (status, payload) => ({ status, payload });
       const response = await atomicWorkflow(db, function* (tx) {
-        const account = yield statement(tx, "SELECT id FROM users WHERE id = ? AND role = 'clinic' AND status = 'active'" + lockClause(tx)).get(user.id);
+        const account = yield statement(tx, "SELECT id FROM users WHERE id = ? AND role = 'clinic' AND status = 'active'" + lockClause(tx, ' FOR NO KEY UPDATE')).get(user.id);
         assert(account, 403, 'FORBIDDEN', 'الحساب غير متاح');
         const clinic = yield requireVerifiedClinic(tx, user, { lock: true });
         const bookingId = intValue(params.id, 'id', { min: 1 });
@@ -663,7 +663,7 @@ export const clinicRoutes = [
     async handler({ db, user, params, context, send }) {
       const reply = (status, payload) => ({ status, payload });
       const response = await atomicWorkflow(db, function* (tx) {
-        const account = yield statement(tx, "SELECT id FROM users WHERE id = ? AND role = 'clinic' AND status = 'active'" + lockClause(tx)).get(user.id);
+        const account = yield statement(tx, "SELECT id FROM users WHERE id = ? AND role = 'clinic' AND status = 'active'" + lockClause(tx, ' FOR NO KEY UPDATE')).get(user.id);
         assert(account, 403, 'FORBIDDEN', 'الحساب غير متاح');
         const clinic = yield requireVerifiedClinic(tx, user, { lock: true });
         const bookingId = intValue(params.id, 'id', { min: 1 });
@@ -698,7 +698,7 @@ export const clinicRoutes = [
     async handler({ db, body, user, params, context, send }) {
       const reply = (status, payload) => ({ status, payload });
       const response = await atomicWorkflow(db, function* (tx) {
-        const account = yield statement(tx, "SELECT id FROM users WHERE id = ? AND role = 'clinic' AND status = 'active'" + lockClause(tx)).get(user.id);
+        const account = yield statement(tx, "SELECT id FROM users WHERE id = ? AND role = 'clinic' AND status = 'active'" + lockClause(tx, ' FOR NO KEY UPDATE')).get(user.id);
         assert(account, 403, 'FORBIDDEN', 'الحساب غير متاح');
         const clinic = yield requireVerifiedClinic(tx, user, { lock: true });
         const bookingId = intValue(params.id, 'id', { min: 1 });

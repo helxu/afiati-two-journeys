@@ -78,7 +78,7 @@ export const RESERVATION_SELECT = `
 `;
 
 export function getClinicByUserId(db, userId, { lock = false } = {}) {
-  const clause = lock && typeof db.prepare !== 'function' ? ' FOR UPDATE' : '';
+  const clause = lock && typeof db.prepare !== 'function' ? ' FOR NO KEY UPDATE' : '';
   return mapResult(statement(db, 'SELECT * FROM clinics WHERE user_id = ?' + clause).get(userId), row => row || null);
 }
 
@@ -130,14 +130,29 @@ export function clinicDoctor(db, clinicId, doctorId, { lock = false } = {}) {
 }
 
 export function slotById(db, slotId, { lock = false } = {}) {
-  const locking = lock && typeof db.prepare !== 'function' ? ' FOR UPDATE OF s, d, c' : '';
-  return mapResult(statement(db,
-    `SELECT s.*, d.active AS "doctorActive", d.clinic_id AS "clinicId", c.status AS "clinicStatus"
+  const select = `SELECT s.*, d.active AS "doctorActive", d.clinic_id AS "clinicId", c.status AS "clinicStatus"
      FROM doctor_slots s
      JOIN doctors d ON d.id = s.doctor_id
      JOIN clinics c ON c.id = d.clinic_id
-     WHERE s.id = ?` + locking,
-  ).get(slotId), row => row || null);
+     WHERE s.id = ?`;
+  if (!lock || typeof db.prepare === 'function') {
+    return mapResult(statement(db, select).get(slotId), row => row || null);
+  }
+  // All booking/clinic writes lock the parent provider before doctor/slot.
+  // NO KEY UPDATE allows notification/audit foreign-key checks to proceed.
+  return (async () => {
+    const scope = await statement(db, select).get(slotId);
+    if (!scope) return null;
+    const clinic = await statement(db, 'SELECT id FROM clinics WHERE id = ? FOR NO KEY UPDATE').get(scope.clinicId);
+    if (!clinic) return null;
+    const doctor = await statement(db, 'SELECT id FROM doctors WHERE id = ? AND clinic_id = ? FOR NO KEY UPDATE')
+      .get(scope.doctor_id, scope.clinicId);
+    if (!doctor) return null;
+    const slot = await statement(db, 'SELECT id FROM doctor_slots WHERE id = ? AND doctor_id = ? FOR NO KEY UPDATE')
+      .get(slotId, scope.doctor_id);
+    if (!slot) return null;
+    return (await statement(db, select).get(slotId)) || null;
+  })();
 }
 
 export function releaseSlot(db, slotId) {

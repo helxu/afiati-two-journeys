@@ -188,7 +188,7 @@ export const authRoutes = [
 
       const response = await atomicWorkflow(db, function* (tx) {
         // Lock the account on PostgreSQL so password changes and login serialize.
-        const lock = typeof tx.prepare === 'function' ? '' : ' FOR UPDATE';
+        const lock = typeof tx.prepare === 'function' ? '' : ' FOR NO KEY UPDATE';
         const user = yield statement(tx, 'SELECT * FROM users WHERE phone = ?' + lock).get(phone);
         if (!user || !verifyPassword(body.password, user.password_salt, user.password_hash)) {
           yield audit(tx, context, 'login_failed', 'user', null, {});
@@ -242,7 +242,7 @@ export const authRoutes = [
       assert(!problem, 400, 'WEAK_PASSWORD', problem || 'كلمة المرور الجديدة غير صالحة');
 
       const response = await atomicWorkflow(db, function* (tx) {
-        const lock = typeof tx.prepare === 'function' ? '' : ' FOR UPDATE';
+        const lock = typeof tx.prepare === 'function' ? '' : ' FOR NO KEY UPDATE';
         const row = yield statement(tx, 'SELECT * FROM users WHERE id = ?' + lock).get(user.id);
         const currentSession = yield statement(tx,
           'SELECT id FROM sessions WHERE id = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > ?'

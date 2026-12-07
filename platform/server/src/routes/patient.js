@@ -45,7 +45,7 @@ function lockClause(tx, clause = ' FOR UPDATE') {
 }
 
 function* lockPatient(tx, user) {
-  const row = yield statement(tx, 'SELECT id FROM users WHERE id = ? AND role = \'patient\' AND status = \'active\'' + lockClause(tx)).get(user.id);
+  const row = yield statement(tx, 'SELECT id FROM users WHERE id = ? AND role = \'patient\' AND status = \'active\'' + lockClause(tx, ' FOR NO KEY UPDATE')).get(user.id);
   assert(row, 403, 'FORBIDDEN', 'الحساب غير متاح');
 }
 
