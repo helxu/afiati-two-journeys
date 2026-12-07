@@ -1,5 +1,5 @@
 # منصة عافيتي — صورة تشغيل بلا اعتماديات خارجية.
-# Node 24 يتضمن node:sqlite، لذا لا حاجة إلى بناء أصلي أو npm install.
+# Node 24 includes node:sqlite; install the pinned PostgreSQL foundation dependency.
 FROM node:24-bookworm-slim
 
 ENV NODE_ENV=production \
@@ -11,10 +11,12 @@ ENV NODE_ENV=production \
 
 WORKDIR /app
 
-COPY --chown=node:node package.json ./
+COPY --chown=node:node package.json package-lock.json ./
+RUN npm ci --omit=dev --ignore-scripts
 COPY --chown=node:node server ./server
 COPY --chown=node:node web ./web
 COPY --chown=node:node scripts ./scripts
+COPY --chown=node:node migrations ./migrations
 
 RUN mkdir -p /app/server/data && chown -R node:node /app/server/data
 

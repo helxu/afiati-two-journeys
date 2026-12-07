@@ -5,7 +5,7 @@
   "type": "module",
   "description": "منصة عافيتي التجريبية الكاملة: مريض، عيادة، صيدلية، إدارة، مع خادم API وقاعدة SQLite.",
   "engines": {
-    "node": ">=22.5.0"
+    "node": ">=24 <25"
   },
   "scripts": {
     "start": "node server/src/server.js",
@@ -13,6 +13,11 @@
     "test": "node --test server/test/*.test.js",
     "check": "node scripts/check-syntax.js",
     "reset": "node scripts/reset-demo.js",
-    "backup": "node scripts/backup.js"
+    "backup": "node scripts/backup.js",
+    "migrate:postgres:test": "node scripts/migrate-postgres-test.js",
+    "test:postgres": "node --test server/integration/postgres.test.js"
+  },
+  "dependencies": {
+    "pg": "8.23.1"
   }
 }

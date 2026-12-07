@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
-const targets = ['server/src', 'server/test', 'web', 'scripts'];
+const targets = ['server/src', 'server/test', 'server/integration', 'web', 'scripts'];
 
 function collect(dir) {
   const absolute = path.join(root, dir);

@@ -1,4 +1,4 @@
-# PostgreSQL migration: phase 1 (engineering recovery)
+# PostgreSQL migration: phases 1–2 (engineering recovery and connection foundation)
 
 **Not deployable yet.** This commit restores the last working SQLite API, routing, auth, tests and all Flutter fixes from `52b6514`, preserving the draft in Git history. The prior Knex migration was empty and the app entry point was a stub. No live database was changed.
 
@@ -34,3 +34,20 @@ Use the migration owner in SQL Editor for 001, then 002, then the read-only veri
 - Configure Railway only after those checks: `/platform`, `npm start`, `/api/health`, port 9000, least-privilege DATABASE_URL and TLS configuration. Do not commit secrets. The interim server explicitly refuses staging/Railway startup to prevent accidental SQLite deployment.
 
 No PostgreSQL or Supabase instance was contacted while creating this commit.
+
+## Phase 2: PostgreSQL driver and isolated integration tests
+
+`server/src/postgres.js` adds verified TLS for remote connections, a bounded pg pool, explicit connection and transaction scope, migration ledger checking and an advisory lock for migration ownership. PostgreSQL credentials are not read by the existing SQLite API. Plaintext is allowed only for explicitly selected loopback development tests. Use a plain connection URI with no URI query parameters; set the CA separately. Do not log database parameters.
+
+Install the pinned dependency with `npm ci` under Node 24. The default suite remains SQLite plus driver unit checks. The PostgreSQL integration suite is intentionally separate and requires a running **disposable local PostgreSQL database** and its test owner (with role creation permission).
+
+```sh
+npm ci
+npm run check
+npm test
+# Set AFIATI_TEST_DATABASE_URL privately to a local disposable afiati_test database.
+npm run migrate:postgres:test
+npm run test:postgres
+```
+
+Both test entry points refuse remote database hosts and names not beginning with `afiati_test` as a safety guard. The test role requires privileges to create the isolated schema and group role, and to SET ROLE for permission checks. Do not reuse a production instance. Integration tests cover the real DDL, repeat migration handling, role grants, rollback, check constraints and an atomic conditional inventory update. These do not prove full API migration, which is still pending. No Supabase credentials or data are needed.
