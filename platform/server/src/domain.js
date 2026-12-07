@@ -77,23 +77,23 @@ export const RESERVATION_SELECT = `
   JOIN pharmacy_offers o ON o.id = r.offer_id
 `;
 
-export function getClinicByUserId(db, userId) {
-  return mapResult(statement(db, 'SELECT * FROM clinics WHERE user_id = ?').get(userId), row => row || null);
+export function getClinicByUserId(db, userId, { lock = false } = {}) {
+  const clause = lock && typeof db.prepare !== 'function' ? ' FOR UPDATE' : '';
+  return mapResult(statement(db, 'SELECT * FROM clinics WHERE user_id = ?' + clause).get(userId), row => row || null);
 }
 
 export function getPharmacyByUserId(db, userId) {
   return mapResult(statement(db, 'SELECT * FROM pharmacies WHERE user_id = ?').get(userId), row => row || null);
 }
 
-export function requireVerifiedClinic(db, user) {
-  const clinic = getClinicByUserId(db, user.id);
-  if (!clinic) fail(404, 'CLINIC_NOT_FOUND', 'لا يوجد ملف عيادة مرتبط بهذا الحساب');
-  if (clinic.status !== 'verified') {
-    fail(403, 'PROVIDER_NOT_VERIFIED', 'حساب العيادة بانتظار التحقق أو غير مفعّل', {
-      status: clinic.status,
-    });
-  }
-  return clinic;
+export function requireVerifiedClinic(db, user, options = {}) {
+  return mapResult(getClinicByUserId(db, user.id, options), clinic => {
+    if (!clinic) fail(404, 'CLINIC_NOT_FOUND', 'لا يوجد ملف عيادة مرتبط بهذا الحساب');
+    if (clinic.status !== 'verified') {
+      fail(403, 'PROVIDER_NOT_VERIFIED', 'حساب العيادة بانتظار التحقق أو غير مفعّل', { status: clinic.status });
+    }
+    return clinic;
+  });
 }
 
 export function requireVerifiedPharmacy(db, user) {
@@ -115,16 +115,18 @@ export function reservationDetail(db, reservationId) {
   return mapResult(statement(db, `${RESERVATION_SELECT} WHERE r.id = ?`).get(reservationId), row => row || null);
 }
 
-export function bookingForClinic(db, clinicId, bookingId) {
-  return mapResult(statement(db, `${BOOKING_SELECT} WHERE b.clinic_id = ? AND b.id = ?`).get(clinicId, bookingId), row => row || null);
+export function bookingForClinic(db, clinicId, bookingId, { lock = false } = {}) {
+  const clause = lock && typeof db.prepare !== 'function' ? ' FOR UPDATE OF b' : '';
+  return mapResult(statement(db, `${BOOKING_SELECT} WHERE b.clinic_id = ? AND b.id = ?` + clause).get(clinicId, bookingId), row => row || null);
 }
 
 export function reservationForPharmacy(db, pharmacyId, reservationId) {
   return mapResult(statement(db, `${RESERVATION_SELECT} WHERE r.pharmacy_id = ? AND r.id = ?`).get(pharmacyId, reservationId), row => row || null);
 }
 
-export function clinicDoctor(db, clinicId, doctorId) {
-  return db.prepare('SELECT * FROM doctors WHERE clinic_id = ? AND id = ?').get(clinicId, doctorId) || null;
+export function clinicDoctor(db, clinicId, doctorId, { lock = false } = {}) {
+  const clause = lock && typeof db.prepare !== 'function' ? ' FOR UPDATE' : '';
+  return mapResult(statement(db, 'SELECT * FROM doctors WHERE clinic_id = ? AND id = ?' + clause).get(clinicId, doctorId), row => row || null);
 }
 
 export function slotById(db, slotId, { lock = false } = {}) {

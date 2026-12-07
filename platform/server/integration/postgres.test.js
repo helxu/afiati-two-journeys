@@ -1,3 +1,4 @@
+import { clinicRoutes } from '../src/routes/clinic.js';
 import { patientRoutes } from '../src/routes/patient.js';
 import { expireReservations } from '../src/domain.js';
 import { authRoutes } from '../src/routes/auth.js';
@@ -305,14 +306,17 @@ test('PostgreSQL patient routes: concurrent bookings, idempotency, inventory and
   };
   const ids = {};
   const phone = n => '99' + n + String(suffix.replace(/[^0-9]/g,'')+'0000000000').slice(0,9);
-  const fixturePhones = [phone(1),phone(2),phone(3),phone(4)];
+  const fixturePhones = [phone(1),phone(2),phone(3),phone(4),phone(5)];
   async function route(user, method, path, body={}, params={}) {
-    const item=patientRoutes.find(r=>r.method===method&&r.path===path);
+    const item=[...patientRoutes,...clinicRoutes].find(r=>r.method===method&&r.path===path);
     assert.ok(item,path);
+    assert.ok(item.roles.includes(user.role));
+    const url = new URL('http://localhost'+path);
+    if (method === 'GET') for (const [k,v] of Object.entries(body)) url.searchParams.set(k,String(v));
     let result;
     try {
       await item.handler({db:runtime,user,body,params,config,context:{user,ip:'127.0.0.1'},
-        url:new URL('http://localhost'+path),send:(status,body)=>{result={status,body};}});
+        url,send:(status,body)=>{result={status,body};}});
       return result;
     } catch(error) {
       if(error.status)return {status:error.status,body:{error:{code:error.code}}};
@@ -325,8 +329,9 @@ test('PostgreSQL patient routes: concurrent bookings, idempotency, inventory and
       const id=async(sql,args)=>(await tx.query(sql,args)).rows[0].id;
       const user=async(n,role)=>id("INSERT INTO afiati.users(phone,name,password_hash,password_salt,role,created_at,updated_at) VALUES($1,'Synthetic test','synthetic','synthetic',$2,$3,$3) RETURNING id",[phone(n),role,now]);
       ids.a=await user(1,'patient');ids.b=await user(2,'patient');
-      ids.clinicUser=await user(3,'clinic');ids.pharmacyUser=await user(4,'pharmacy');
+      ids.clinicUser=await user(3,'clinic');ids.pharmacyUser=await user(4,'pharmacy');ids.otherClinicUser=await user(5,'clinic');
       ids.clinic=await id("INSERT INTO afiati.clinics(user_id,name,city,area,address,phone,license_number,status,created_at,updated_at) VALUES($1,'Test clinic','Test','Test','Test','000',$2,'verified',$3,$3) RETURNING id",[ids.clinicUser,suffix+'-C',now]);
+      ids.otherClinic=await id("INSERT INTO afiati.clinics(user_id,name,city,area,address,phone,license_number,status,created_at,updated_at) VALUES($1,'Other clinic','Test','Test','Test','000',$2,'verified',$3,$3) RETURNING id",[ids.otherClinicUser,suffix+'-OC',now]);
       ids.pharmacy=await id("INSERT INTO afiati.pharmacies(user_id,name,city,area,address,phone,license_number,status,created_at,updated_at) VALUES($1,'Test pharmacy','Test','Test','Test','000',$2,'verified',$3,$3) RETURNING id",[ids.pharmacyUser,suffix+'-P',now]);
       ids.doctor=await id("INSERT INTO afiati.doctors(clinic_id,name,specialty,fee,created_at,updated_at) VALUES($1,'Test doctor','Test',100,$2,$2) RETURNING id",[ids.clinic,now]);
       ids.slot=await id("INSERT INTO afiati.doctor_slots(doctor_id,slot_date,slot_time,created_at,updated_at) VALUES($1,$2,'10:00',$3,$3) RETURNING id",[ids.doctor,date,now]);
@@ -358,6 +363,73 @@ test('PostgreSQL patient routes: concurrent bookings, idempotency, inventory and
     const list=await route(a,'GET','/api/patient/bookings');
     assert.equal(list.status,200);
     assert.ok(list.body.data.every(r=>r.patientUserId===a.id&&!Object.hasOwn(r,'internalNote')));
+    // Verify all clinic handlers against the restricted PostgreSQL role.
+    const clinic = {id:ids.clinicUser,role:'clinic',phone:phone(3)};
+    const otherClinic = {id:ids.otherClinicUser,role:'clinic',phone:phone(5)};
+    const callClinic=(method,path,body={},params={})=>route(clinic,method,path,body,params);
+    const profile=await callClinic('GET','/api/clinic/profile');
+    assert.equal(profile.body.data.id,ids.clinic);
+    assert.equal(profile.body.data.userId,clinic.id);
+    const edited=await callClinic('PATCH','/api/clinic/profile',{name:'Updated clinic'});
+    assert.equal(edited.status,200);assert.equal(edited.body.data.name,'Updated clinic');
+    await db.query("UPDATE afiati.clinics SET status='rejected' WHERE id=$1",[ids.clinic]);
+    assert.equal((await callClinic('GET','/api/clinic/stats')).status,403);
+    assert.equal((await callClinic('POST','/api/clinic/profile/resubmit')).body.status,'pending');
+    await db.query("UPDATE afiati.clinics SET status='verified' WHERE id=$1",[ids.clinic]);
+    const createdDoctor=await callClinic('POST','/api/clinic/doctors',{name:'New Doctor',specialty:'Test specialty',fee:150,image:'image'});
+    assert.equal(createdDoctor.status,201);
+    const doctorId=createdDoctor.body.data.id;
+    const editedDoctor=await callClinic('PATCH','/api/clinic/doctors/:id',{fee:180},{id:doctorId});
+    assert.equal(editedDoctor.body.data.fee,180);
+    assert.equal((await route(otherClinic,'PATCH','/api/clinic/doctors/:id',{fee:1},{id:doctorId})).status,404);
+    const slots=await callClinic('POST','/api/clinic/slots',{doctorId,date,times:['12:00','13:00','13:00']});
+    assert.deepEqual(slots.body.data.created,['12:00','13:00']);
+    const duplicateSlots=await callClinic('POST','/api/clinic/slots',{doctorId,date,times:['12:00']});
+    assert.deepEqual(duplicateSlots.body.data.skipped,['12:00']);
+    const doctorList=await callClinic('GET','/api/clinic/doctors');
+    assert.equal(doctorList.body.data.find(r=>r.id===doctorId).openSlots,2);
+    const slotList=await callClinic('GET','/api/clinic/slots',{doctorId,from:date,days:1});
+    assert.equal(slotList.status,200);assert.equal(slotList.body.data.length,2);
+    const available={rows:slotList.body.data};
+    assert.equal((await callClinic('DELETE','/api/clinic/slots/:id',{}, {id:available.rows[0].id})).status,200);
+    const newSlot=available.rows[1].id;
+    const newBooking=await book(a,newSlot,'clinic-flow');
+    assert.equal(newBooking.status,201);
+    const target=newBooking.body.data.id;
+    assert.equal((await route(otherClinic,'POST','/api/clinic/bookings/:id/confirm',{}, {id:target})).status,404);
+    const confirmed=await callClinic('POST','/api/clinic/bookings/:id/confirm',{}, {id:target});
+    assert.equal(confirmed.body.data.status,'confirmed');
+    assert.equal((await callClinic('PATCH','/api/clinic/bookings/:id/note',{note:'Private'},{id:target})).body.data.internalNote,'Private');
+    const newSlots=await callClinic('POST','/api/clinic/slots',{doctorId,date,times:['14:00','15:00','16:00']});
+    assert.equal(newSlots.status,201);
+    const detail=await callClinic('GET','/api/clinic/bookings/:id',{}, {id:target});
+    const newTime=detail.body.slots.find(r=>r.slotTime==='14:00');
+    assert.ok(newTime);
+    const rescheduled=await callClinic('POST','/api/clinic/bookings/:id/reschedule',{slotId:newTime.id},{id:target});
+    assert.equal(rescheduled.body.data.slotId,newTime.id);
+    const completed=await callClinic('POST','/api/clinic/bookings/:id/complete',{}, {id:target});
+    assert.equal(completed.body.data.status,'completed');
+    const missSlot=detail.body.slots.find(r=>r.slotTime==='15:00').id;
+    const miss=await book(b,missSlot,'miss-probe');
+    assert.equal(miss.status,201);
+    await callClinic('POST','/api/clinic/bookings/:id/confirm',{}, {id:miss.body.data.id});
+    assert.equal((await callClinic('POST','/api/clinic/bookings/:id/no-show',{}, {id:miss.body.data.id})).body.data.status,'no_show');
+    const rejectSlot=detail.body.slots.find(r=>r.slotTime==='16:00').id;
+    const rejectedBooking=await book(b,rejectSlot,'reject-probe');
+    assert.equal(rejectedBooking.status,201);
+    const [cancelled,rejected]=await Promise.all([
+      route(b,'POST','/api/patient/bookings/:id/cancel',{}, {id:rejectedBooking.body.data.id}),
+      callClinic('POST','/api/clinic/bookings/:id/reject',{reason:'test'},{id:rejectedBooking.body.data.id})
+    ]);
+    assert.deepEqual([cancelled.status,rejected.status].sort(),[200,409]);
+    assert.equal((await db.query('SELECT status FROM afiati.doctor_slots WHERE id=$1',[rejectSlot])).rows[0].status,'open');
+    assert.equal((await callClinic('DELETE','/api/clinic/slots/:id',{}, {id:rejectSlot})).status,409);
+    const stats=await callClinic('GET','/api/clinic/stats');
+    assert.equal(stats.body.data.bookings.completed,1);
+    assert.equal(stats.body.data.revenue,180);
+    assert.equal((await callClinic('GET','/api/clinic/bookings')).status,200);
+    assert.equal((await callClinic('DELETE','/api/clinic/doctors/:id',{}, {id:doctorId})).status,200);
+    assert.equal((await callClinic('POST','/api/clinic/slots',{doctorId,date,times:['17:00']})).status,409);
     const reserve=(u,key)=>route(u,'POST','/api/patient/reservations',{offerId:ids.offer,quantity:1,patientName:'Synthetic patient',clientRequestId:key});
     const [r1,r2]=await Promise.all([reserve(a,'a-reserve'),reserve(b,'b-reserve')]);
     assert.deepEqual([r1.status,r2.status].sort(),[201,409]);
