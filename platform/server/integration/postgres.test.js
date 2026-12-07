@@ -1,3 +1,4 @@
+import { publicRoutes } from '../src/routes/public.js';
 // Requires an isolated loopback database named afiati_test (or afiati_test_*).
 // The API still uses SQLite; these are real PostgreSQL foundation tests.
 import test from 'node:test';
@@ -74,5 +75,107 @@ test('PostgreSQL: real migrations, roles, rollback and concurrent inventory', as
       if (medicineId) await db.query('DELETE FROM afiati.medicines WHERE id=$1', [medicineId]);
       if (userId) await db.query('DELETE FROM afiati.users WHERE id=$1', [userId]);
     } finally { await db.close(); }
+  }
+});
+
+test('PostgreSQL catalog: existing route handlers return the public REST contract', async () => {
+  const pool = await createPostgresPool(testDatabaseOptions());
+  const db = postgresDatabase(pool);
+  const rollback = new Error('rollback synthetic catalog fixtures');
+  const unique = randomUUID();
+  const now = new Date().toISOString();
+  const city = 'Catalog test ' + unique;
+  try {
+    await applyPostgresMigrations(pool);
+    try {
+      await db.transaction(async tx => {
+        async function id(sql, params) { return (await tx.query(sql, params)).rows[0].id; }
+        const providerUser = async (role, suffix) => id(
+          "INSERT INTO afiati.users(phone,name,password_hash,password_salt,role,created_at,updated_at) VALUES($1,'Test','synthetic','synthetic',$2,$3,$3) RETURNING id",
+          [unique + suffix, role, now]);
+        const clinicUser = await providerUser('clinic', '-clinic');
+        const pendingUser = await providerUser('clinic', '-pending');
+        const pharmacyUser = await providerUser('pharmacy', '-pharmacy');
+        const pendingPharmacyUser = await providerUser('pharmacy', '-pending-pharmacy');
+        async function clinic(userId, suffix, status, name) { return id(
+          "INSERT INTO afiati.clinics(user_id,name,city,area,address,phone,license_number,status,created_at,updated_at) VALUES($1,$2,$3,'Test','Test','000',$4,$5,$6,$6) RETURNING id",
+          [userId, name, city, unique + suffix, status, now]); }
+        const clinicId = await clinic(clinicUser, '-clinic', 'verified', 'Verified clinic');
+        const pendingId = await clinic(pendingUser, '-pending', 'pending', 'Pending clinic');
+        async function doctor(c, name, active) { return id(
+          "INSERT INTO afiati.doctors(clinic_id,name,specialty,fee,rating,image,active,created_at,updated_at) VALUES($1,$2,'Catalog specialty',100,4.5,'test-image',$3,$4,$4) RETURNING id",
+          [c, name, active, now]); }
+        const doctorId = await doctor(clinicId, 'Visible doctor', 1);
+        const hiddenDoctor = await doctor(pendingId, 'Pending doctor', 1);
+        const inactiveDoctor = await doctor(clinicId, 'Inactive doctor', 0);
+        const date = now.slice(0,10);
+        const slotId = await id(
+          "INSERT INTO afiati.doctor_slots(doctor_id,slot_date,slot_time,status,created_at,updated_at) VALUES($1,$2,'09:00','open',$3,$3) RETURNING id",
+          [doctorId, date, now]);
+        await id(
+          "INSERT INTO afiati.doctor_slots(doctor_id,slot_date,slot_time,status,created_at,updated_at) VALUES($1,$2,'10:00','booked',$3,$3) RETURNING id",
+          [doctorId, date, now]);
+        async function pharmacy(userId, suffix, status) { return id(
+          "INSERT INTO afiati.pharmacies(user_id,name,city,area,address,phone,license_number,status,created_at,updated_at) VALUES($1,'Catalog pharmacy',$2,'Test','Test','000',$3,$4,$5,$5) RETURNING id",
+          [userId, city, unique + suffix, status, now]); }
+        const pharmacyId = await pharmacy(pharmacyUser, '-pharmacy', 'verified');
+        const pendingPharmacy = await pharmacy(pendingPharmacyUser, '-pending-pharmacy', 'pending');
+        const medicineId = await id(
+          "INSERT INTO afiati.medicines(name,image,created_at,updated_at) VALUES($1,'test-med-image',$2,$2) RETURNING id",
+          ['Catalog medicine ' + unique, now]);
+        async function offer(p, price) { return id(
+          "INSERT INTO afiati.pharmacy_offers(pharmacy_id,medicine_id,price,quantity,status,created_at,updated_at) VALUES($1,$2,$3,2,'low_stock',$4,$4) RETURNING id",
+          [p, medicineId, price, now]); }
+        await offer(pharmacyId, 100);
+        await offer(pendingPharmacy, 20);
+        await tx.query('SET LOCAL ROLE afiati_app');
+        async function route(path, { query = {}, params = {} } = {}) {
+          const handler = publicRoutes.find(r => r.path === path && r.method === 'GET').handler;
+          const url = new URL('http://localhost' + path);
+          for (const [key, value] of Object.entries(query)) url.searchParams.set(key, value);
+          let response;
+          await handler({ db: tx, url, params, config: { demoMode: false }, send: (status, body) => { response = { status, body }; } });
+          assert.equal(response.status, 200);
+          return response.body;
+        }
+        const meta = await route('/api/public/meta');
+        assert.equal(meta.demo, false);
+        assert.ok(meta.cities.includes(city));
+        assert.ok(meta.pharmacyCities.includes(city));
+        const doctors = await route('/api/public/doctors', { query: { city } });
+        assert.equal(doctors.total, 1);
+        assert.equal(doctors.data[0].id, doctorId);
+        assert.equal(doctors.data[0].clinicId, clinicId);
+        assert.equal(doctors.data[0].clinicName, 'Verified clinic');
+        assert.equal(doctors.data[0].rating, 4.5);
+        assert.equal(doctors.data[0].nextSlot.id, slotId);
+        assert.equal(doctors.data[0].nextSlot.slotTime, '09:00');
+        assert.equal(doctors.data[0].openSlotCount, 1);
+        const detail = await route('/api/public/doctors/:id', { params: { id: doctorId } });
+        assert.equal(detail.data.slots.length, 1);
+        assert.equal(detail.data.image, 'test-image');
+        for (const id of [hiddenDoctor, inactiveDoctor]) {
+          await assert.rejects(route('/api/public/doctors/:id', { params: { id } }), e => e.status === 404);
+        }
+        const list = await route('/api/public/medicines', { query: { city, q: unique } });
+        assert.equal(list.total, 1);
+        assert.equal(list.data[0].id, medicineId);
+        assert.equal(list.data[0].offers.length, 1);
+        assert.equal(list.data[0].offers[0].pharmacyId, pharmacyId);
+        assert.equal(list.data[0].offers[0].medicineId, medicineId);
+        assert.equal(list.data[0].offers[0].medicineImage, 'test-med-image');
+        assert.equal(list.data[0].minPrice, 100);
+        const medDetail = await route('/api/public/medicines/:id', { params: { id: medicineId } });
+        assert.equal(medDetail.data.maxPrice, 100);
+        assert.equal(medDetail.data.inStock, true);
+        throw rollback;
+      });
+    } catch (error) {
+      if (error !== rollback) throw error;
+    }
+    const r = await db.query('SELECT count(*)::int AS n FROM afiati.clinics WHERE city=$1', [city]);
+    assert.equal(r.rows[0].n, 0, 'Synthetic fixture transaction must roll back');
+  } finally {
+    await db.close();
   }
 });

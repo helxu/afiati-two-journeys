@@ -51,3 +51,9 @@ npm run test:postgres
 ```
 
 Both test entry points refuse remote database hosts and names not beginning with `afiati_test` as a safety guard. The test role requires privileges to create the isolated schema and group role, and to SET ROLE for permission checks. Do not reuse a production instance. Integration tests cover the real DDL, repeat migration handling, role grants, rollback, check constraints and an atomic conditional inventory update. These do not prove full API migration, which is still pending. No Supabase credentials or data are needed.
+
+## Phase 3A: migrate the five public catalog routes
+
+The public metadata, doctors list/detail and medicines list/detail handlers now await shared, parameterized catalog queries. They use the same original SQLite statements and the actual pg query interface, with explicitly quoted camelCase result aliases for PostgreSQL. The existing clinic booking detail awaits the shared slot reader. Production/Railway startup remains blocked; the remainder of the API still uses SQLite.
+
+The PostgreSQL CI job calls all five catalog handlers against real PostgreSQL inside a test transaction using the restricted runtime group role. It checks public visibility of verified/active providers, slots, stock offers, IDs, image fields and price/response compatibility. All test fixtures are synthetic and rolled back. This is handler-level PostgreSQL coverage, not full HTTP or authentication integration yet.

@@ -432,14 +432,14 @@ export const clinicRoutes = [
     path: '/api/clinic/bookings/:id',
     auth: true,
     roles: ['clinic'],
-    handler({ db, user, params, send }) {
+    async handler({ db, user, params, send }) {
       const clinic = requireVerifiedClinic(db, user);
       const bookingId = intValue(params.id, 'id', { min: 1 });
       const booking = bookingForClinic(db, clinic.id, bookingId);
       assert(booking, 404, 'NOT_FOUND', 'الحجز غير موجود');
       return send(200, {
         data: booking,
-        slots: doctorSlots(db, booking.doctorId, { days: 21 }),
+        slots: await doctorSlots(db, booking.doctorId, { days: 21 }),
       });
     },
   },

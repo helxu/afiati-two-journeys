@@ -1,3 +1,4 @@
+import { catalogStatement } from './catalog-query.js';
 import {
   addDaysIso,
   fail,
@@ -177,11 +178,11 @@ export function restoreOfferStock(db, offerId, quantity) {
   setOfferStock(db, offerId, Number(row.quantity || 0) + Number(quantity || 0));
 }
 
-export function doctorSlots(db, doctorId, { from = todayIso(), days = 14, includeBooked = false } = {}) {
+export async function doctorSlots(db, doctorId, { from = todayIso(), days = 14, includeBooked = false } = {}) {
   const to = addDaysIso(from, Math.max(1, Math.min(60, days)));
   const statusSql = includeBooked ? '' : "AND s.status = 'open'";
-  return db.prepare(
-    `SELECT s.id, s.slot_date AS slotDate, s.slot_time AS slotTime, s.status
+  return catalogStatement(db,
+    `SELECT s.id, s.slot_date AS "slotDate", s.slot_time AS "slotTime", s.status
      FROM doctor_slots s
      WHERE s.doctor_id = ?
        AND s.slot_date >= ?
@@ -191,21 +192,21 @@ export function doctorSlots(db, doctorId, { from = todayIso(), days = 14, includ
   ).all(doctorId, from, to);
 }
 
-export function offersForMedicine(db, medicineId) {
-  return db.prepare(
+export async function offersForMedicine(db, medicineId) {
+  return catalogStatement(db,
     `SELECT
        o.id,
-       o.medicine_id AS medicineId,
+       o.medicine_id AS "medicineId",
        o.price,
        o.quantity,
        o.status,
-       o.updated_at AS updatedAt,
-       p.id AS pharmacyId,
-       p.name AS pharmacyName,
+       o.updated_at AS "updatedAt",
+       p.id AS "pharmacyId",
+       p.name AS "pharmacyName",
        p.city,
        p.area,
-       p.address AS pharmacyAddress,
-       m.image AS medicineImage
+       p.address AS "pharmacyAddress",
+       m.image AS "medicineImage"
      FROM pharmacy_offers o
      JOIN pharmacies p ON p.id = o.pharmacy_id
      JOIN medicines m ON m.id = o.medicine_id
@@ -217,8 +218,8 @@ export function offersForMedicine(db, medicineId) {
   ).all(medicineId);
 }
 
-export function publicDoctorDetail(db, doctorId) {
-  const doctor = db.prepare(
+export async function publicDoctorDetail(db, doctorId) {
+  const doctor = await catalogStatement(db,
     `SELECT
        d.id,
        d.name,
@@ -229,12 +230,12 @@ export function publicDoctorDetail(db, doctorId) {
        d.days,
        d.bio,
        d.image,
-       c.id AS clinicId,
-       c.name AS clinicName,
+       c.id AS "clinicId",
+       c.name AS "clinicName",
        c.city,
        c.area,
-       c.address AS clinicAddress,
-       c.phone AS clinicPhone
+       c.address AS "clinicAddress",
+       c.phone AS "clinicPhone"
      FROM doctors d
      JOIN clinics c ON c.id = d.clinic_id
      WHERE d.id = ? AND d.active = 1 AND c.status = 'verified'`,
@@ -242,18 +243,18 @@ export function publicDoctorDetail(db, doctorId) {
   if (!doctor) return null;
   return {
     ...doctor,
-    slots: doctorSlots(db, doctor.id, { days: 14 }),
+    slots: await doctorSlots(db, doctor.id, { days: 14 }),
   };
 }
 
-export function publicMedicineDetail(db, medicineId) {
-  const medicine = db.prepare(
+export async function publicMedicineDetail(db, medicineId) {
+  const medicine = await catalogStatement(db,
     `SELECT id, name, generic, form, strength, company, barcode, image
      FROM medicines
      WHERE id = ? AND active = 1`,
   ).get(medicineId);
   if (!medicine) return null;
-  const offers = offersForMedicine(db, medicine.id);
+  const offers = await offersForMedicine(db, medicine.id);
   const prices = offers.map((offer) => Number(offer.price));
   return {
     ...medicine,
