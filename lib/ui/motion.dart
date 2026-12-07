@@ -25,9 +25,8 @@ abstract final class AppMotion {
 class AppPageRoute<T> extends PageRouteBuilder<T> {
   AppPageRoute({
     required WidgetBuilder builder,
-    RouteSettings? settings,
+    super.settings,
   }) : super(
-          settings: settings,
           transitionDuration: AppMotion.route,
           reverseTransitionDuration: AppMotion.routeReverse,
           pageBuilder: (context, animation, secondaryAnimation) =>

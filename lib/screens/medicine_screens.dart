@@ -534,7 +534,7 @@ class _MedicineHero extends StatelessWidget {
               : ClipRRect(
                   borderRadius: BorderRadius.circular(19),
                   child: Image.network(
-                    medicine.image!,
+                    medicine.image,
                     width: 62,
                     height: 62,
                     fit: BoxFit.cover,

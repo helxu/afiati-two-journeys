@@ -1,8 +1,8 @@
 // ignore_for_file: avoid_print
 
-import '../lib/demo_data.dart';
-import '../lib/logic.dart';
-import '../lib/models.dart';
+import 'package:afiati_two_journeys/demo_data.dart';
+import 'package:afiati_two_journeys/logic.dart';
+import 'package:afiati_two_journeys/models.dart';
 
 int checks = 0;
 

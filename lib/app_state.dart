@@ -333,10 +333,10 @@ class AppState extends ChangeNotifier {
 
 class AppScope extends InheritedNotifier<AppState> {
   const AppScope({
-    Key? key,
+    super.key,
     required AppState state,
-    required Widget child,
-  }) : super(key: key, notifier: state, child: child);
+    required super.child,
+  }) : super(notifier: state);
 
   static AppState of(BuildContext context) {
     final scope = context.dependOnInheritedWidgetOfExactType<AppScope>();
