@@ -1,5 +1,5 @@
 import { catalogStatement } from './catalog-query.js';
-import { mapResult, statement } from './query-compat.js';
+import { atomicWorkflow, mapResult, statement } from './query-compat.js';
 import {
   addDaysIso,
   fail,
@@ -13,30 +13,30 @@ import { notify, sanitizeUser, unreadNotificationCount } from './security.js';
 export const BOOKING_SELECT = `
   SELECT
     b.id,
-    b.public_id AS publicId,
-    b.patient_user_id AS patientUserId,
-    b.clinic_id AS clinicId,
-    b.doctor_id AS doctorId,
-    b.slot_id AS slotId,
-    b.patient_name AS patientName,
+    b.public_id AS "publicId",
+    b.patient_user_id AS "patientUserId",
+    b.clinic_id AS "clinicId",
+    b.doctor_id AS "doctorId",
+    b.slot_id AS "slotId",
+    b.patient_name AS "patientName",
     b.phone,
     b.fee,
     b.status,
     b.reason,
-    b.internal_note AS internalNote,
-    b.created_at AS createdAt,
-    b.updated_at AS updatedAt,
-    b.confirmed_at AS confirmedAt,
-    b.completed_at AS completedAt,
-    b.cancelled_at AS cancelledAt,
-    d.name AS doctorName,
+    b.internal_note AS "internalNote",
+    b.created_at AS "createdAt",
+    b.updated_at AS "updatedAt",
+    b.confirmed_at AS "confirmedAt",
+    b.completed_at AS "completedAt",
+    b.cancelled_at AS "cancelledAt",
+    d.name AS "doctorName",
     d.specialty,
-    c.name AS clinicName,
+    c.name AS "clinicName",
     c.city,
     c.area,
-    c.address AS clinicAddress,
-    s.slot_date AS slotDate,
-    s.slot_time AS slotTime
+    c.address AS "clinicAddress",
+    s.slot_date AS "slotDate",
+    s.slot_time AS "slotTime"
   FROM bookings b
   JOIN doctors d ON d.id = b.doctor_id
   JOIN clinics c ON c.id = b.clinic_id
@@ -46,31 +46,31 @@ export const BOOKING_SELECT = `
 export const RESERVATION_SELECT = `
   SELECT
     r.id,
-    r.public_id AS publicId,
-    r.patient_user_id AS patientUserId,
-    r.pharmacy_id AS pharmacyId,
-    r.offer_id AS offerId,
-    r.medicine_id AS medicineId,
+    r.public_id AS "publicId",
+    r.patient_user_id AS "patientUserId",
+    r.pharmacy_id AS "pharmacyId",
+    r.offer_id AS "offerId",
+    r.medicine_id AS "medicineId",
     r.quantity,
-    r.patient_name AS patientName,
+    r.patient_name AS "patientName",
     r.phone,
     r.note,
     r.status,
     r.reason,
-    r.created_at AS createdAt,
-    r.updated_at AS updatedAt,
-    r.expires_at AS expiresAt,
-    r.completed_at AS completedAt,
-    p.name AS pharmacyName,
+    r.created_at AS "createdAt",
+    r.updated_at AS "updatedAt",
+    r.expires_at AS "expiresAt",
+    r.completed_at AS "completedAt",
+    p.name AS "pharmacyName",
     p.city,
     p.area,
-    p.address AS pharmacyAddress,
-    m.name AS medicineName,
+    p.address AS "pharmacyAddress",
+    m.name AS "medicineName",
     m.generic,
     m.form,
     m.strength,
     o.price,
-    o.quantity AS pharmacyQuantity
+    o.quantity AS "pharmacyQuantity"
   FROM reservations r
   JOIN pharmacies p ON p.id = r.pharmacy_id
   JOIN medicines m ON m.id = r.medicine_id
@@ -108,56 +108,64 @@ export function requireVerifiedPharmacy(db, user) {
 }
 
 export function bookingDetail(db, bookingId) {
-  return db.prepare(`${BOOKING_SELECT} WHERE b.id = ?`).get(bookingId) || null;
+  return mapResult(statement(db, `${BOOKING_SELECT} WHERE b.id = ?`).get(bookingId), row => row || null);
 }
 
 export function reservationDetail(db, reservationId) {
-  return db.prepare(`${RESERVATION_SELECT} WHERE r.id = ?`).get(reservationId) || null;
+  return mapResult(statement(db, `${RESERVATION_SELECT} WHERE r.id = ?`).get(reservationId), row => row || null);
 }
 
 export function bookingForClinic(db, clinicId, bookingId) {
-  return db.prepare(`${BOOKING_SELECT} WHERE b.clinic_id = ? AND b.id = ?`).get(clinicId, bookingId) || null;
+  return mapResult(statement(db, `${BOOKING_SELECT} WHERE b.clinic_id = ? AND b.id = ?`).get(clinicId, bookingId), row => row || null);
 }
 
 export function reservationForPharmacy(db, pharmacyId, reservationId) {
-  return db.prepare(`${RESERVATION_SELECT} WHERE r.pharmacy_id = ? AND r.id = ?`).get(pharmacyId, reservationId) || null;
+  return mapResult(statement(db, `${RESERVATION_SELECT} WHERE r.pharmacy_id = ? AND r.id = ?`).get(pharmacyId, reservationId), row => row || null);
 }
 
 export function clinicDoctor(db, clinicId, doctorId) {
   return db.prepare('SELECT * FROM doctors WHERE clinic_id = ? AND id = ?').get(clinicId, doctorId) || null;
 }
 
-export function slotById(db, slotId) {
-  return db.prepare(
-    `SELECT s.*, d.active AS doctorActive, d.clinic_id AS clinicId, c.status AS clinicStatus
+export function slotById(db, slotId, { lock = false } = {}) {
+  const locking = lock && typeof db.prepare !== 'function' ? ' FOR UPDATE OF s, d, c' : '';
+  return mapResult(statement(db,
+    `SELECT s.*, d.active AS "doctorActive", d.clinic_id AS "clinicId", c.status AS "clinicStatus"
      FROM doctor_slots s
      JOIN doctors d ON d.id = s.doctor_id
      JOIN clinics c ON c.id = d.clinic_id
-     WHERE s.id = ?`,
-  ).get(slotId) || null;
+     WHERE s.id = ?` + locking,
+  ).get(slotId), row => row || null);
 }
 
 export function releaseSlot(db, slotId) {
-  db.prepare(
+  return statement(db,
     "UPDATE doctor_slots SET status = 'open', updated_at = ? WHERE id = ? AND status = 'booked'",
   ).run(nowIso(), slotId);
 }
 
 export function bookSlot(db, slotId) {
-  const result = db.prepare(
+  const result = statement(db,
     "UPDATE doctor_slots SET status = 'booked', updated_at = ? WHERE id = ? AND status = 'open'",
   ).run(nowIso(), slotId);
-  return Number(result.changes) === 1;
+  return mapResult(result, row => Number(row.changes) === 1);
 }
 
 export function nextPublicId(db, table, prefix, dateIso) {
-  if (!['bookings', 'reservations'].includes(table)) {
-    throw new Error('nextPublicId: جدول غير مدعوم');
+  if (!['bookings', 'reservations'].includes(table) || !/^\d{4}-\d{2}-\d{2}$/.test(dateIso)
+      || prefix !== (table === 'bookings' ? 'AF' : 'RS')) {
+    throw new Error('Invalid public ID scope');
   }
   const datePart = dateIso.replaceAll('-', '').slice(2);
   const like = `${prefix}-${datePart}-%`;
-  const row = db.prepare(`SELECT COUNT(*) AS count FROM ${table} WHERE public_id LIKE ?`).get(like);
-  return makePublicId(prefix, dateIso, Number(row.count || 0) + 1);
+  // Allocate only within the caller's write transaction. Per-day advisory
+  // lock serializes IDs for different patients and different slots/offers.
+  const allocate = () => mapResult(statement(db,
+    `SELECT MAX(CAST(SUBSTR(public_id, 11) AS INTEGER)) AS highest FROM ${table} WHERE public_id LIKE ?`
+  ).get(like), row => makePublicId(prefix, dateIso, Number(row.highest || 0) + 1));
+  if (typeof db.prepare === 'function') return allocate();
+  return db.query('SELECT pg_advisory_xact_lock($1::integer, $2::integer)',
+    [table === 'bookings' ? 617244 : 617245, Number(datePart)]).then(allocate);
 }
 
 export function stockStatus(quantity) {
@@ -168,15 +176,21 @@ export function stockStatus(quantity) {
 
 export function setOfferStock(db, offerId, quantity) {
   const safeQuantity = Math.max(0, Number(quantity) || 0);
-  db.prepare(
+  return statement(db,
     'UPDATE pharmacy_offers SET quantity = ?, status = ?, updated_at = ? WHERE id = ?',
   ).run(safeQuantity, stockStatus(safeQuantity), nowIso(), offerId);
 }
 
 export function restoreOfferStock(db, offerId, quantity) {
-  const row = db.prepare('SELECT quantity FROM pharmacy_offers WHERE id = ?').get(offerId);
-  if (!row) return;
-  setOfferStock(db, offerId, Number(row.quantity || 0) + Number(quantity || 0));
+  const amount = Number(quantity);
+  if (!Number.isSafeInteger(amount) || amount <= 0) throw new Error('Invalid stock restoration quantity');
+  // Atomic increment; another reservation cannot overwrite the restored stock.
+  return statement(db,
+    `UPDATE pharmacy_offers SET quantity = quantity + ?,
+       status = CASE WHEN quantity + ? <= 0 THEN 'out_of_stock'
+                     WHEN quantity + ? <= 3 THEN 'low_stock' ELSE 'in_stock' END,
+       updated_at = ? WHERE id = ?`
+  ).run(amount, amount, amount, nowIso(), offerId);
 }
 
 export async function doctorSlots(db, doctorId, { from = todayIso(), days = 14, includeBooked = false } = {}) {
@@ -268,39 +282,31 @@ export async function publicMedicineDetail(db, medicineId) {
 
 export function expireReservations(db, config) {
   const now = nowIso();
-  const rows = db.prepare(
-    `SELECT r.*, p.user_id AS pharmacyUserId
-     FROM reservations r
-     JOIN pharmacies p ON p.id = r.pharmacy_id
-     WHERE r.status IN ('pending', 'confirmed', 'ready')
-       AND r.expires_at < ?`,
-  ).all(now);
-
-  if (!rows.length) return 0;
-
-  for (const reservation of rows) {
-    db.prepare(
-      "UPDATE reservations SET status = 'expired', updated_at = ? WHERE id = ? AND status IN ('pending', 'confirmed', 'ready')",
-    ).run(now, reservation.id);
-    restoreOfferStock(db, reservation.offer_id, reservation.quantity);
-    notify(
-      db,
-      reservation.patient_user_id,
-      'reservation_expired',
-      'انتهت مدة طلب الدواء',
-      `انتهت مدة الطلب ${reservation.public_id} قبل الاستلام.`,
-      { reservationId: reservation.id },
-    );
-    notify(
-      db,
-      reservation.pharmacyUserId,
-      'reservation_expired',
-      'انتهت مدة طلب دواء',
-      `انتهت مدة الطلب ${reservation.public_id} وأُعيدت الكمية للمخزون.`,
-      { reservationId: reservation.id },
-    );
-  }
-  return rows.length;
+  return atomicWorkflow(db, function* (tx) {
+    const lock = typeof tx.prepare === 'function' ? '' : ' FOR UPDATE OF r SKIP LOCKED';
+    const rows = yield statement(tx,
+      `SELECT r.*, p.user_id AS "pharmacyUserId"
+       FROM reservations r JOIN pharmacies p ON p.id = r.pharmacy_id
+       WHERE r.status IN ('pending', 'confirmed', 'ready') AND r.expires_at < ?
+       ORDER BY r.offer_id, r.id LIMIT 100` + lock
+    ).all(now);
+    let expired = 0;
+    for (const reservation of rows) {
+      const changed = yield statement(tx,
+        "UPDATE reservations SET status = 'expired', updated_at = ? WHERE id = ? AND status IN ('pending', 'confirmed', 'ready')"
+      ).run(now, reservation.id);
+      if (Number(changed.changes) !== 1) continue;
+      yield restoreOfferStock(tx, reservation.offer_id, reservation.quantity);
+      yield notify(tx, reservation.patient_user_id, 'reservation_expired',
+        'انتهت مدة طلب الدواء', `انتهت مدة الطلب ${reservation.public_id} قبل الاستلام.`,
+        { reservationId: reservation.id });
+      yield notify(tx, reservation.pharmacyUserId, 'reservation_expired',
+        'انتهت مدة طلب دواء', `انتهت مدة الطلب ${reservation.public_id} وأُعيدت الكمية للمخزون.`,
+        { reservationId: reservation.id });
+      expired++;
+    }
+    return expired;
+  });
 }
 
 export function getMePayload(db, user, session) {

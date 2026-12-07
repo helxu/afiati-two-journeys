@@ -1,3 +1,5 @@
+import { patientRoutes } from '../src/routes/patient.js';
+import { expireReservations } from '../src/domain.js';
 import { authRoutes } from '../src/routes/auth.js';
 import { notificationRoutes } from '../src/routes/notifications.js';
 import { authenticate, hashToken, notify, requestContext } from '../src/security.js';
@@ -284,5 +286,105 @@ test('PostgreSQL auth: registration, sessions, provider approval gate and notifi
         await tx.query('DELETE FROM afiati.users WHERE phone=ANY($1::text[])',[phones]);
       });
     } finally { await db.close(); }
+  }
+});
+
+test('PostgreSQL patient routes: concurrent bookings, idempotency, inventory and cancellation', async () => {
+  const pool = await createPostgresPool(testDatabaseOptions());
+  const db = postgresDatabase(pool);
+  const suffix = randomUUID();
+  const now = new Date().toISOString();
+  const date = new Date(Date.now()+86400000).toISOString().slice(0,10);
+  const config = {timezone:'Asia/Aden'};
+  const runtime = {
+    transaction: callback => db.transaction(async tx => {
+      await tx.query('SET LOCAL ROLE afiati_app');
+      return callback(tx);
+    }),
+    query(text, values) { return this.transaction(tx => tx.query(text, values)); },
+  };
+  const ids = {};
+  const phone = n => '99' + n + String(suffix.replace(/[^0-9]/g,'')+'0000000000').slice(0,9);
+  const fixturePhones = [phone(1),phone(2),phone(3),phone(4)];
+  async function route(user, method, path, body={}, params={}) {
+    const item=patientRoutes.find(r=>r.method===method&&r.path===path);
+    assert.ok(item,path);
+    let result;
+    try {
+      await item.handler({db:runtime,user,body,params,config,context:{user,ip:'127.0.0.1'},
+        url:new URL('http://localhost'+path),send:(status,body)=>{result={status,body};}});
+      return result;
+    } catch(error) {
+      if(error.status)return {status:error.status,body:{error:{code:error.code}}};
+      throw error;
+    }
+  }
+  try {
+    await applyPostgresMigrations(pool);
+    await db.transaction(async tx=>{
+      const id=async(sql,args)=>(await tx.query(sql,args)).rows[0].id;
+      const user=async(n,role)=>id("INSERT INTO afiati.users(phone,name,password_hash,password_salt,role,created_at,updated_at) VALUES($1,'Synthetic test','synthetic','synthetic',$2,$3,$3) RETURNING id",[phone(n),role,now]);
+      ids.a=await user(1,'patient');ids.b=await user(2,'patient');
+      ids.clinicUser=await user(3,'clinic');ids.pharmacyUser=await user(4,'pharmacy');
+      ids.clinic=await id("INSERT INTO afiati.clinics(user_id,name,city,area,address,phone,license_number,status,created_at,updated_at) VALUES($1,'Test clinic','Test','Test','Test','000',$2,'verified',$3,$3) RETURNING id",[ids.clinicUser,suffix+'-C',now]);
+      ids.pharmacy=await id("INSERT INTO afiati.pharmacies(user_id,name,city,area,address,phone,license_number,status,created_at,updated_at) VALUES($1,'Test pharmacy','Test','Test','Test','000',$2,'verified',$3,$3) RETURNING id",[ids.pharmacyUser,suffix+'-P',now]);
+      ids.doctor=await id("INSERT INTO afiati.doctors(clinic_id,name,specialty,fee,created_at,updated_at) VALUES($1,'Test doctor','Test',100,$2,$2) RETURNING id",[ids.clinic,now]);
+      ids.slot=await id("INSERT INTO afiati.doctor_slots(doctor_id,slot_date,slot_time,created_at,updated_at) VALUES($1,$2,'10:00',$3,$3) RETURNING id",[ids.doctor,date,now]);
+      ids.slot2=await id("INSERT INTO afiati.doctor_slots(doctor_id,slot_date,slot_time,created_at,updated_at) VALUES($1,$2,'11:00',$3,$3) RETURNING id",[ids.doctor,date,now]);
+      ids.medicine=await id("INSERT INTO afiati.medicines(name,created_at,updated_at) VALUES($1,$2,$2) RETURNING id",['Test medicine '+suffix,now]);
+      ids.offer=await id("INSERT INTO afiati.pharmacy_offers(pharmacy_id,medicine_id,price,quantity,status,created_at,updated_at) VALUES($1,$2,100,1,'low_stock',$3,$3) RETURNING id",[ids.pharmacy,ids.medicine,now]);
+    });
+    const a={id:ids.a,role:'patient',phone:phone(1)};
+    const b={id:ids.b,role:'patient',phone:phone(2)};
+    const book=(u,slot,key)=>route(u,'POST','/api/patient/bookings',{slotId:slot,patientName:'Synthetic patient',clientRequestId:key});
+    const [one,replay]=await Promise.all([book(a,ids.slot,'same-booking'),book(a,ids.slot,'same-booking')]);
+    assert.deepEqual([one.status,replay.status].sort(),[200,201]);
+    assert.equal(one.body.data.id,replay.body.data.id);
+    const bookingId=one.body.data.id;
+    assert.equal((await book(b,ids.slot,'blocked-slot')).status,409);
+    await db.query("UPDATE afiati.bookings SET internal_note='private clinic note' WHERE id=$1",[bookingId]);
+    const own=await route(a,'GET','/api/patient/bookings/:id',{}, {id:bookingId});
+    assert.equal(own.body.data.id,bookingId);
+    assert.equal(own.body.data.clinicId,ids.clinic);
+    assert.equal(Object.hasOwn(own.body.data,'internalNote'),false);
+    assert.equal((await route(b,'GET','/api/patient/bookings/:id',{}, {id:bookingId})).status,404);
+    const [c1,c2]=await Promise.all([route(a,'POST','/api/patient/bookings/:id/cancel',{}, {id:bookingId}),route(a,'POST','/api/patient/bookings/:id/cancel',{}, {id:bookingId})]);
+    assert.deepEqual([c1.status,c2.status].sort(),[200,409]);
+    const [x,y]=await Promise.all([book(a,ids.slot2,'a-slot2'),book(b,ids.slot2,'b-slot2')]);
+    assert.deepEqual([x.status,y.status].sort(),[201,409]);
+    const again=await book(b,ids.slot,'reopened-slot');
+    assert.equal(again.status,201);
+    assert.notEqual(again.body.data.publicId,one.body.data.publicId);
+    const list=await route(a,'GET','/api/patient/bookings');
+    assert.equal(list.status,200);
+    assert.ok(list.body.data.every(r=>r.patientUserId===a.id&&!Object.hasOwn(r,'internalNote')));
+    const reserve=(u,key)=>route(u,'POST','/api/patient/reservations',{offerId:ids.offer,quantity:1,patientName:'Synthetic patient',clientRequestId:key});
+    const [r1,r2]=await Promise.all([reserve(a,'a-reserve'),reserve(b,'b-reserve')]);
+    assert.deepEqual([r1.status,r2.status].sort(),[201,409]);
+    const winner=r1.status===201?a:b;const loser=winner===a?b:a;
+    const reserved=r1.status===201?r1:r2;
+    const reservationId=reserved.body.data.id;
+    assert.equal((await db.query('SELECT quantity FROM afiati.pharmacy_offers WHERE id=$1',[ids.offer])).rows[0].quantity,0);
+    const repeated=await reserve(winner,winner===a?'a-reserve':'b-reserve');
+    assert.equal(repeated.status,200);assert.equal(repeated.body.data.id,reservationId);
+    assert.equal((await route(loser,'GET','/api/patient/reservations/:id',{}, {id:reservationId})).status,404);
+    const [rCancel1,rCancel2]=await Promise.all([route(winner,'POST','/api/patient/reservations/:id/cancel',{}, {id:reservationId}),route(winner,'POST','/api/patient/reservations/:id/cancel',{}, {id:reservationId})]);
+    assert.deepEqual([rCancel1.status,rCancel2.status].sort(),[200,409]);
+    assert.equal((await db.query('SELECT quantity FROM afiati.pharmacy_offers WHERE id=$1',[ids.offer])).rows[0].quantity,1);
+    const expiring=await reserve(loser,'expiry-probe');assert.equal(expiring.status,201);
+    await db.query("UPDATE afiati.reservations SET expires_at='2000-01-01T00:00:00.000Z' WHERE id=$1",[expiring.body.data.id]);
+    const expired=await Promise.all([expireReservations(runtime,config),expireReservations(runtime,config)]);
+    assert.equal(expired[0]+expired[1],1);
+    assert.equal((await db.query('SELECT quantity FROM afiati.pharmacy_offers WHERE id=$1',[ids.offer])).rows[0].quantity,1);
+  } finally {
+    try {
+      await db.transaction(async tx=>{
+        await tx.query('DELETE FROM afiati.bookings WHERE patient_user_id IN (SELECT id FROM afiati.users WHERE phone=ANY($1::text[]))',[fixturePhones]);
+        await tx.query('DELETE FROM afiati.reservations WHERE patient_user_id IN (SELECT id FROM afiati.users WHERE phone=ANY($1::text[]))',[fixturePhones]);
+        await tx.query('DELETE FROM afiati.audit_logs WHERE actor_user_id IN (SELECT id FROM afiati.users WHERE phone=ANY($1::text[]))',[fixturePhones]);
+        await tx.query('DELETE FROM afiati.users WHERE phone=ANY($1::text[])',[fixturePhones]);
+        if(ids.medicine)await tx.query('DELETE FROM afiati.medicines WHERE id=$1',[ids.medicine]);
+      });
+    } finally {await db.close();}
   }
 });
