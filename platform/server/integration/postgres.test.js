@@ -1,3 +1,6 @@
+import { authRoutes } from '../src/routes/auth.js';
+import { notificationRoutes } from '../src/routes/notifications.js';
+import { authenticate, hashToken, notify, requestContext } from '../src/security.js';
 import { publicRoutes } from '../src/routes/public.js';
 // Requires an isolated loopback database named afiati_test (or afiati_test_*).
 // The API still uses SQLite; these are real PostgreSQL foundation tests.
@@ -177,5 +180,109 @@ test('PostgreSQL catalog: existing route handlers return the public REST contrac
     assert.equal(r.rows[0].n, 0, 'Synthetic fixture transaction must roll back');
   } finally {
     await db.close();
+  }
+});
+
+test('PostgreSQL auth: registration, sessions, provider approval gate and notification isolation', async () => {
+  const pool = await createPostgresPool(testDatabaseOptions());
+  const db = postgresDatabase(pool);
+  const suffix = String(randomUUID().replace(/[^0-9]/g, '') + '000000000000').slice(0, 10);
+  const patientPhone = '990' + suffix;
+  const otherPhone = '991' + suffix;
+  const providerPhone = '992' + suffix;
+  const pharmacyPhone = '993' + suffix;
+  const failedPhone = '994' + suffix;
+  const phones = [patientPhone, otherPhone, providerPhone, pharmacyPhone, failedPhone];
+  const password = 'TestOnly#2026';
+  const newPassword = 'TestChanged#2026';
+  const config = { trustProxy: false, rateLimitEnabled: false, sessionTtlMs: 60_000, demoMode: false };
+  // Every call uses the restricted group role, never the migration owner.
+  const runtime = {
+    transaction: callback => db.transaction(async tx => {
+      await tx.query('SET LOCAL ROLE afiati_app');
+      return callback(tx);
+    }),
+    query(text, params) { return this.transaction(tx => tx.query(text, params)); },
+  };
+  function request(token) { return { headers: token ? { authorization: 'Bearer ' + token } : {}, socket: { remoteAddress: '127.0.0.1' } }; }
+  async function route(method, path, body = {}, token = null, params = {}) {
+    const item = [...authRoutes, ...notificationRoutes].find(r => r.method === method && r.path === path);
+    assert.ok(item, path);
+    const req = request(token);
+    const auth = item.auth ? await authenticate(runtime, req) : null;
+    if (item.auth && !auth) return { status: 401 };
+    let result;
+    try {
+      await item.handler({ db: runtime, body, req, config, context: requestContext(req, auth?.user || null, config),
+        user: auth?.user, session: auth?.session, params, url: new URL('http://localhost' + path),
+        send: (status, body) => { result = {status, body}; } });
+      return result;
+    } catch (error) {
+      if (error.status) return { status: error.status, body: { error: {code: error.code} } };
+      throw error;
+    }
+  }
+  try {
+    await applyPostgresMigrations(pool);
+    const register = phone => route('POST','/api/auth/register/patient',{phone,name:'Synthetic patient',password});
+    const [first, duplicate] = await Promise.all([register(patientPhone),register(patientPhone)]);
+    assert.deepEqual([first.status,duplicate.status].sort(),[201,409]);
+    const patient = first.status === 201 ? first.body : duplicate.body;
+    const other = await register(otherPhone);
+    assert.equal(other.status,201);
+    assert.equal(patient.user.role,'patient');
+    assert.equal(typeof patient.user.id,'number');
+    assert.equal(typeof patient.token,'string');
+    assert.equal(patient.user.password_hash,undefined);
+    const stored = await db.query('SELECT token_hash FROM afiati.sessions WHERE user_id=$1',[patient.user.id]);
+    assert.equal(stored.rows[0].token_hash,hashToken(patient.token));
+    assert.notEqual(stored.rows[0].token_hash,patient.token);
+    const login = (phone,pass=password) => route('POST','/api/auth/login',{phone,password:pass});
+    assert.equal((await login(patientPhone,'invalid')).status,401);
+    const second = await login(patientPhone);
+    assert.equal(second.status,200);
+    const me = await route('GET','/api/auth/me',{},patient.token);
+    assert.equal(me.body.user.id,patient.user.id);
+    const licenseNumber = 'TEST-' + suffix;
+    const provider = (phone,role,license) => route('POST','/api/auth/register/provider',
+      {phone,name:'Synthetic manager',password,role,providerName:'Synthetic provider',city:'Test City',area:'Test area',address:'Test address',licenseNumber:license});
+    const clinic = await provider(providerPhone,'clinic',licenseNumber);
+    assert.equal(clinic.status,201);
+    assert.equal(clinic.body.provider.status,'pending');
+    assert.equal(clinic.body.provider.type,'clinic');
+    const pharmacy = await provider(pharmacyPhone,'pharmacy',licenseNumber + '-P');
+    assert.equal(pharmacy.status,201);
+    assert.equal(pharmacy.body.provider.status,'pending');
+    const bad = await provider(failedPhone,'clinic',licenseNumber);
+    assert.equal(bad.status,409);
+    assert.equal((await db.query('SELECT id FROM afiati.users WHERE phone=$1',[failedPhone])).rowCount,0);
+    const n = await notify(runtime, patient.user.id,'test','Test','Test',{synthetic:true});
+    const otherRead = await route('POST','/api/notifications/:id/read',{},other.body.token,{id:n});
+    assert.equal(otherRead.body.changed,false);
+    const unread = await route('GET','/api/notifications/unread-count',{},patient.token);
+    assert.equal(unread.body.unread,1);
+    const ownRead = await route('POST','/api/notifications/:id/read',{},patient.token,{id:n});
+    assert.equal(ownRead.body.changed,true);
+    assert.equal(ownRead.body.unread,0);
+    const changed = await route('POST','/api/auth/change-password',{currentPassword:password,newPassword},patient.token);
+    assert.equal(changed.status,200);
+    assert.equal(await authenticate(runtime,request(second.body.token)),null);
+    assert.ok(await authenticate(runtime,request(patient.token)));
+    assert.equal((await login(patientPhone,password)).status,401);
+    const fresh = await login(patientPhone,newPassword);
+    assert.equal(fresh.status,200);
+    assert.equal((await route('POST','/api/auth/logout',{},fresh.body.token)).status,200);
+    assert.equal(await authenticate(runtime,request(fresh.body.token)),null);
+    await db.query("UPDATE afiati.users SET status='suspended' WHERE id=$1",[patient.user.id]);
+    assert.equal(await authenticate(runtime,request(patient.token)),null);
+    assert.equal((await login(patientPhone,newPassword)).status,403);
+  } finally {
+    // Delete synthetic accounts and associated audit records as the test owner.
+    try {
+      await db.transaction(async tx => {
+        await tx.query('DELETE FROM afiati.audit_logs WHERE actor_user_id IN (SELECT id FROM afiati.users WHERE phone=ANY($1::text[]))',[phones]);
+        await tx.query('DELETE FROM afiati.users WHERE phone=ANY($1::text[])',[phones]);
+      });
+    } finally { await db.close(); }
   }
 });

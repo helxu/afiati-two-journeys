@@ -1,4 +1,5 @@
 import { catalogStatement } from './catalog-query.js';
+import { mapResult, statement } from './query-compat.js';
 import {
   addDaysIso,
   fail,
@@ -77,11 +78,11 @@ export const RESERVATION_SELECT = `
 `;
 
 export function getClinicByUserId(db, userId) {
-  return db.prepare('SELECT * FROM clinics WHERE user_id = ?').get(userId) || null;
+  return mapResult(statement(db, 'SELECT * FROM clinics WHERE user_id = ?').get(userId), row => row || null);
 }
 
 export function getPharmacyByUserId(db, userId) {
-  return db.prepare('SELECT * FROM pharmacies WHERE user_id = ?').get(userId) || null;
+  return mapResult(statement(db, 'SELECT * FROM pharmacies WHERE user_id = ?').get(userId), row => row || null);
 }
 
 export function requireVerifiedClinic(db, user) {
@@ -303,51 +304,26 @@ export function expireReservations(db, config) {
 }
 
 export function getMePayload(db, user, session) {
-  let provider = null;
-  if (user.role === 'clinic') {
-    const clinic = getClinicByUserId(db, user.id);
-    if (clinic) {
-      provider = {
-        type: 'clinic',
-        id: clinic.id,
-        name: clinic.name,
-        city: clinic.city,
-        area: clinic.area,
-        status: clinic.status,
-        rejectionReason: clinic.rejection_reason,
-        licenseNumber: clinic.license_number,
-      };
-    }
-  } else if (user.role === 'pharmacy') {
-    const pharmacy = getPharmacyByUserId(db, user.id);
-    if (pharmacy) {
-      provider = {
-        type: 'pharmacy',
-        id: pharmacy.id,
-        name: pharmacy.name,
-        city: pharmacy.city,
-        area: pharmacy.area,
-        status: pharmacy.status,
-        rejectionReason: pharmacy.rejection_reason,
-        licenseNumber: pharmacy.license_number,
-      };
-    }
-  }
-
-  return {
-    user: sanitizeUser({
-      id: user.id,
-      phone: user.phone,
-      name: user.name,
-      role: user.role,
-      status: user.status,
-      created_at: user.created_at,
-      last_login_at: user.last_login_at,
-    }),
-    provider,
-    session,
-    unreadNotifications: unreadNotificationCount(db, user.id),
-  };
+  const providerRow = user.role === 'clinic' ? getClinicByUserId(db, user.id)
+    : user.role === 'pharmacy' ? getPharmacyByUserId(db, user.id) : null;
+  return mapResult(providerRow, row => {
+    const provider = row ? {
+      type: user.role,
+      id: row.id,
+      name: row.name,
+      city: row.city,
+      area: row.area,
+      status: row.status,
+      rejectionReason: row.rejection_reason,
+      licenseNumber: row.license_number,
+    } : null;
+    return mapResult(unreadNotificationCount(db, user.id), unreadNotifications => ({
+      user: sanitizeUser(user),
+      provider,
+      session,
+      unreadNotifications,
+    }));
+  });
 }
 
 export function parseNotification(row) {

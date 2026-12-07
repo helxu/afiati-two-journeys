@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { mapResult, statement } from './query-compat.js';
 import {
   getClientIp,
   nowIso,
@@ -41,32 +42,33 @@ export function createSession(db, userId, { ttlMs, ip, userAgent }) {
   const token = crypto.randomBytes(32).toString('base64url');
   const createdAt = nowIso();
   const expiresAt = new Date(Date.now() + ttlMs).toISOString();
-  db.prepare(
+  const result = statement(db,
     `INSERT INTO sessions (user_id, token_hash, created_at, expires_at, ip, user_agent)
      VALUES (?, ?, ?, ?, ?, ?)`,
   ).run(userId, hashToken(token), createdAt, expiresAt, ip || null, String(userAgent || '').slice(0, 300));
-  return { token, expiresAt, createdAt };
+  return mapResult(result, () => ({ token, expiresAt, createdAt }));
 }
 
 export function authenticate(db, req) {
   const token = tokenFromRequest(req);
   if (!token) return null;
 
-  const row = db.prepare(
+  const row = statement(db,
     `SELECT
-       s.id AS sessionId,
-       s.expires_at AS expiresAt,
-       s.revoked_at AS revokedAt,
-       u.id AS userId,
+       s.id AS "sessionId",
+       s.expires_at AS "expiresAt",
+       s.revoked_at AS "revokedAt",
+       u.id AS "userId",
        u.phone,
        u.name,
        u.role,
-       u.status AS userStatus
+       u.status AS "userStatus"
      FROM sessions s
      JOIN users u ON u.id = s.user_id
      WHERE s.token_hash = ?`,
   ).get(hashToken(token));
 
+  return mapResult(row, row => {
   if (!row || row.revokedAt) return null;
   if (new Date(row.expiresAt).getTime() <= Date.now()) return null;
   if (row.userStatus !== 'active') return null;
@@ -82,22 +84,22 @@ export function authenticate(db, req) {
       status: row.userStatus,
     },
   };
+  });
 }
 
 export function revokeSession(db, sessionId) {
-  db.prepare('UPDATE sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL')
+  return statement(db,'UPDATE sessions SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL')
     .run(nowIso(), sessionId);
 }
 
 export function revokeAllUserSessions(db, userId, exceptSessionId = null) {
   if (exceptSessionId) {
-    db.prepare(
+    return statement(db,
       `UPDATE sessions SET revoked_at = ?
        WHERE user_id = ? AND revoked_at IS NULL AND id <> ?`,
     ).run(nowIso(), userId, exceptSessionId);
-    return;
   }
-  db.prepare('UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL')
+  return statement(db,'UPDATE sessions SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL')
     .run(nowIso(), userId);
 }
 
@@ -110,7 +112,7 @@ export function requestContext(req, user = null, config) {
 }
 
 export function audit(db, context, action, entityType = null, entityId = null, detail = {}) {
-  db.prepare(
+  return statement(db,
     `INSERT INTO audit_logs
       (actor_user_id, actor_role, action, entity_type, entity_id, detail, ip, user_agent, created_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -128,34 +130,36 @@ export function audit(db, context, action, entityType = null, entityId = null, d
 }
 
 export function notify(db, userId, type, title, body, data = {}) {
-  const result = db.prepare(
+  const result = statement(db,
     `INSERT INTO notifications (user_id, type, title, body, data, created_at)
      VALUES (?, ?, ?, ?, ?, ?)`,
   ).run(userId, type, title, body, JSON.stringify(data ?? {}), nowIso());
-  return Number(result.lastInsertRowid);
+  return mapResult(result, row => Number(row.lastInsertRowid));
 }
 
 export function notifyAdmins(db, type, title, body, data = {}) {
-  const admins = db.prepare("SELECT id FROM users WHERE role = 'admin' AND status = 'active'").all();
-  for (const admin of admins) {
-    notify(db, admin.id, type, title, body, data);
-  }
+  const admins = statement(db,"SELECT id FROM users WHERE role = 'admin' AND status = 'active'").all();
+  return mapResult(admins, rows => {
+    // Keep old SQLite transactions synchronous; PostgreSQL waits for every insert.
+    const results = rows.map(admin => notify(db, admin.id, type, title, body, data));
+    return typeof db.prepare === 'function' ? undefined : Promise.all(results);
+  });
 }
 
 export function listNotifications(db, userId, { unreadOnly = false, limit = 50 } = {}) {
   const rows = unreadOnly
-    ? db.prepare(
+    ? statement(db,
       `SELECT * FROM notifications
        WHERE user_id = ? AND read_at IS NULL
        ORDER BY created_at DESC LIMIT ?`,
     ).all(userId, limit)
-    : db.prepare(
+    : statement(db,
       `SELECT * FROM notifications
        WHERE user_id = ?
        ORDER BY created_at DESC LIMIT ?`,
     ).all(userId, limit);
 
-  return rows.map((row) => ({
+  return mapResult(rows, rows => rows.map((row) => ({
     id: row.id,
     type: row.type,
     title: row.title,
@@ -163,28 +167,28 @@ export function listNotifications(db, userId, { unreadOnly = false, limit = 50 }
     data: parseJson(row.data, {}),
     readAt: row.read_at,
     createdAt: row.created_at,
-  }));
+  })));
 }
 
 export function markNotificationRead(db, userId, notificationId) {
-  const result = db.prepare(
+  const result = statement(db,
     'UPDATE notifications SET read_at = ? WHERE id = ? AND user_id = ? AND read_at IS NULL',
   ).run(nowIso(), notificationId, userId);
-  return result.changes > 0;
+  return mapResult(result, row => row.changes > 0);
 }
 
 export function markAllNotificationsRead(db, userId) {
-  const result = db.prepare(
+  const result = statement(db,
     'UPDATE notifications SET read_at = ? WHERE user_id = ? AND read_at IS NULL',
   ).run(nowIso(), userId);
-  return result.changes;
+  return mapResult(result, row => row.changes);
 }
 
 export function unreadNotificationCount(db, userId) {
-  const row = db.prepare(
+  const row = statement(db,
     'SELECT COUNT(*) AS count FROM notifications WHERE user_id = ? AND read_at IS NULL',
   ).get(userId);
-  return Number(row?.count || 0);
+  return mapResult(row, row => Number(row?.count || 0));
 }
 
 export function sanitizeUser(row) {

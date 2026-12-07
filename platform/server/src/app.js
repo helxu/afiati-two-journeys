@@ -276,7 +276,7 @@ export function createApp(options = {}) {
 
       let auth = null;
       if (matched.auth) {
-        auth = authenticate(db, req);
+        auth = await authenticate(db, req);
         if (!auth) {
           return sendJson(res, 401, {
             error: { code: 'UNAUTHORIZED', message: 'سجّل الدخول أولاً' },

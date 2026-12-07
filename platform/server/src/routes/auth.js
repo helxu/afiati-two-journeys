@@ -1,3 +1,4 @@
+import { atomicWorkflow, isUniqueViolation, statement } from '../query-compat.js';
 import {
   assert,
   cleanText,
@@ -65,7 +66,7 @@ export const authRoutes = [
   {
     method: 'POST',
     path: '/api/auth/register/patient',
-    handler({ db, body, req, res, config, context, send }) {
+    async handler({ db, body, req, res, config, context, send }) {
       const limit = checkRateLimit(
         `register:${getClientIp(req, config.trustProxy)}`,
         config.rateLimitEnabled ? 5 : 10_000,
@@ -78,37 +79,38 @@ export const authRoutes = [
       }
 
       const data = validateRegistration(body);
-      assert(!db.prepare('SELECT id FROM users WHERE phone = ?').get(data.phone), 409, 'PHONE_TAKEN', 'رقم الهاتف مسجل مسبقاً');
-
       const { hash, salt } = hashPassword(data.password);
       const at = nowIso();
-      const result = db.prepare(
-        `INSERT INTO users
-          (phone, name, password_hash, password_salt, role, status, created_at, updated_at)
-         VALUES (?, ?, ?, ?, 'patient', 'active', ?, ?)`,
-      ).run(data.phone, data.name, hash, salt, at, at);
-      const userId = Number(result.lastInsertRowid);
-      const session = createSession(db, userId, {
-        ttlMs: config.sessionTtlMs,
-        ip: context.ip,
-        userAgent: context.userAgent,
-      });
-      const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
-      audit(db, { ...context, user: { id: userId, role: 'patient' } }, 'patient_register', 'user', userId, {
-        phone: data.phone,
-      });
-
-      return send(201, {
-        token: session.token,
-        expiresAt: session.expiresAt,
-        ...buildMePayload(db, user, session),
-      });
+      let response;
+      try {
+        response = await atomicWorkflow(db, function* (tx) {
+          const existing = yield statement(tx, 'SELECT id FROM users WHERE phone = ?').get(data.phone);
+          assert(!existing, 409, 'PHONE_TAKEN', 'رقم الهاتف مسجل مسبقاً');
+          const result = yield statement(tx,
+            `INSERT INTO users
+              (phone, name, password_hash, password_salt, role, status, created_at, updated_at)
+             VALUES (?, ?, ?, ?, 'patient', 'active', ?, ?)`,
+          ).run(data.phone, data.name, hash, salt, at, at);
+          const userId = Number(result.lastInsertRowid);
+          const session = yield createSession(tx, userId, {
+            ttlMs: config.sessionTtlMs, ip: context.ip, userAgent: context.userAgent,
+          });
+          const user = yield statement(tx, 'SELECT * FROM users WHERE id = ?').get(userId);
+          yield audit(tx, { ...context, user: { id: userId, role: 'patient' } }, 'patient_register', 'user', userId, {});
+          const payload = yield buildMePayload(tx, user, session);
+          return { token: session.token, expiresAt: session.expiresAt, ...payload };
+        });
+      } catch (error) {
+        assert(!isUniqueViolation(error, 'phone'), 409, 'PHONE_TAKEN', 'رقم الهاتف مسجل مسبقاً');
+        throw error;
+      }
+      return send(201, response);
     },
   },
   {
     method: 'POST',
     path: '/api/auth/register/provider',
-    handler({ db, body, req, res, config, context, send }) {
+    async handler({ db, body, req, res, config, context, send }) {
       const limit = checkRateLimit(
         `register-provider:${getClientIp(req, config.trustProxy)}`,
         config.rateLimitEnabled ? 5 : 10_000,
@@ -123,79 +125,52 @@ export const authRoutes = [
       const role = String(body.role || '');
       assert(['clinic', 'pharmacy'].includes(role), 400, 'VALIDATION', 'نوع الحساب يجب أن يكون clinic أو pharmacy');
       const data = providerFields(body, role);
-      assert(!db.prepare('SELECT id FROM users WHERE phone = ?').get(data.phone), 409, 'PHONE_TAKEN', 'رقم الهاتف مسجل مسبقاً');
-
       const table = role === 'clinic' ? 'clinics' : 'pharmacies';
-      assert(
-        !db.prepare(`SELECT id FROM ${table} WHERE license_number = ?`).get(data.licenseNumber),
-        409,
-        'LICENSE_TAKEN',
-        'رقم الترخيص مسجل مسبقاً',
-      );
-
       const { hash, salt } = hashPassword(data.password);
       const at = nowIso();
-      db.exec('BEGIN IMMEDIATE;');
+      let response;
       try {
-        const userResult = db.prepare(
-          `INSERT INTO users
-            (phone, name, password_hash, password_salt, role, status, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, 'active', ?, ?)`,
-        ).run(data.phone, data.name, hash, salt, role, at, at);
-        const userId = Number(userResult.lastInsertRowid);
-
-        const providerResult = db.prepare(
-          `INSERT INTO ${table}
-            (user_id, name, city, area, address, phone, license_number, description, status, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
-        ).run(
-          userId,
-          data.providerName,
-          data.city,
-          data.area,
-          data.address,
-          data.phone,
-          data.licenseNumber,
-          data.description,
-          at,
-          at,
-        );
-
-        const providerId = Number(providerResult.lastInsertRowid);
-        notifyAdmins(
-          db,
-          'provider_application',
-          'طلب انضمام جديد',
-          `${data.providerName} — ${role === 'clinic' ? 'عيادة' : 'صيدلية'} بانتظار التحقق.`,
-          { providerType: role, providerId, licenseNumber: data.licenseNumber },
-        );
-        audit(db, { ...context, user: { id: userId, role } }, 'provider_register', role, providerId, {
-          name: data.providerName,
-          licenseNumber: data.licenseNumber,
-        });
-
-        const session = createSession(db, userId, {
-          ttlMs: config.sessionTtlMs,
-          ip: context.ip,
-          userAgent: context.userAgent,
-        });
-        const user = db.prepare('SELECT * FROM users WHERE id = ?').get(userId);
-        db.exec('COMMIT;');
-        return send(201, {
-          token: session.token,
-          expiresAt: session.expiresAt,
-          ...buildMePayload(db, user, session),
+        response = await atomicWorkflow(db, function* (tx) {
+          const existing = yield statement(tx, 'SELECT id FROM users WHERE phone = ?').get(data.phone);
+          assert(!existing, 409, 'PHONE_TAKEN', 'رقم الهاتف مسجل مسبقاً');
+          const license = yield statement(tx, `SELECT id FROM ${table} WHERE license_number = ?`).get(data.licenseNumber);
+          assert(!license, 409, 'LICENSE_TAKEN', 'رقم الترخيص مسجل مسبقاً');
+          const userResult = yield statement(tx,
+            `INSERT INTO users
+              (phone, name, password_hash, password_salt, role, status, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, 'active', ?, ?)`,
+          ).run(data.phone, data.name, hash, salt, role, at, at);
+          const userId = Number(userResult.lastInsertRowid);
+          const providerResult = yield statement(tx,
+            `INSERT INTO ${table}
+              (user_id, name, city, area, address, phone, license_number, description, status, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+          ).run(userId, data.providerName, data.city, data.area, data.address, data.phone, data.licenseNumber, data.description, at, at);
+          const providerId = Number(providerResult.lastInsertRowid);
+          yield notifyAdmins(tx, 'provider_application', 'طلب انضمام جديد',
+            `${data.providerName} — ${role === 'clinic' ? 'عيادة' : 'صيدلية'} بانتظار التحقق.`,
+            { providerType: role, providerId, licenseNumber: data.licenseNumber });
+          yield audit(tx, { ...context, user: { id: userId, role } }, 'provider_register', role, providerId,
+            { name: data.providerName, licenseNumber: data.licenseNumber });
+          const session = yield createSession(tx, userId, {
+            ttlMs: config.sessionTtlMs, ip: context.ip, userAgent: context.userAgent,
+          });
+          const user = yield statement(tx, 'SELECT * FROM users WHERE id = ?').get(userId);
+          const payload = yield buildMePayload(tx, user, session);
+          return { token: session.token, expiresAt: session.expiresAt, ...payload };
         });
       } catch (error) {
-        try { db.exec('ROLLBACK;'); } catch { /* ignore */ }
+        assert(!isUniqueViolation(error, 'phone'), 409, 'PHONE_TAKEN', 'رقم الهاتف مسجل مسبقاً');
+        assert(!isUniqueViolation(error, 'license_number'), 409, 'LICENSE_TAKEN', 'رقم الترخيص مسجل مسبقاً');
         throw error;
       }
+      return send(201, response);
     },
   },
   {
     method: 'POST',
     path: '/api/auth/login',
-    handler({ db, body, req, res, config, context, send }) {
+    async handler({ db, body, req, res, config, context, send }) {
       const phone = normalizePhone(body.phone);
       assert(phone, 400, 'VALIDATION', 'رقم الهاتف مطلوب');
       assert(body.password, 400, 'VALIDATION', 'كلمة المرور مطلوبة');
@@ -211,41 +186,39 @@ export const authRoutes = [
         });
       }
 
-      const user = db.prepare('SELECT * FROM users WHERE phone = ?').get(phone);
-      if (!user || !verifyPassword(body.password, user.password_salt, user.password_hash)) {
-        audit(db, context, 'login_failed', 'user', null, { phone });
-        return send(401, { error: { code: 'INVALID_CREDENTIALS', message: 'رقم الهاتف أو كلمة المرور غير صحيحة' } });
-      }
-      if (user.status !== 'active') {
-        audit(db, { ...context, user: { id: user.id, role: user.role } }, 'login_blocked', 'user', user.id, {});
-        return send(403, { error: { code: 'ACCOUNT_SUSPENDED', message: 'الحساب موقوف. تواصل مع الإدارة.' } });
-      }
-
-      const session = createSession(db, user.id, {
-        ttlMs: config.sessionTtlMs,
-        ip: context.ip,
-        userAgent: context.userAgent,
+      const response = await atomicWorkflow(db, function* (tx) {
+        // Lock the account on PostgreSQL so password changes and login serialize.
+        const lock = typeof tx.prepare === 'function' ? '' : ' FOR UPDATE';
+        const user = yield statement(tx, 'SELECT * FROM users WHERE phone = ?' + lock).get(phone);
+        if (!user || !verifyPassword(body.password, user.password_salt, user.password_hash)) {
+          yield audit(tx, context, 'login_failed', 'user', null, {});
+          return { status: 401, body: { error: { code: 'INVALID_CREDENTIALS', message: 'رقم الهاتف أو كلمة المرور غير صحيحة' } } };
+        }
+        if (user.status !== 'active') {
+          yield audit(tx, { ...context, user: { id: user.id, role: user.role } }, 'login_blocked', 'user', user.id, {});
+          return { status: 403, body: { error: { code: 'ACCOUNT_SUSPENDED', message: 'الحساب موقوف. تواصل مع الإدارة.' } } };
+        }
+        const session = yield createSession(tx, user.id, {
+          ttlMs: config.sessionTtlMs, ip: context.ip, userAgent: context.userAgent,
+        });
+        const at = nowIso();
+        yield statement(tx, 'UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?').run(at, at, user.id);
+        yield audit(tx, { ...context, user: { id: user.id, role: user.role } }, 'login_success', 'user', user.id, {});
+        const payload = yield buildMePayload(tx, { ...user, last_login_at: at }, session);
+        return { status: 200, body: { token: session.token, expiresAt: session.expiresAt, ...payload } };
       });
-      db.prepare('UPDATE users SET last_login_at = ?, updated_at = ? WHERE id = ?')
-        .run(nowIso(), nowIso(), user.id);
-      audit(db, { ...context, user: { id: user.id, role: user.role } }, 'login_success', 'user', user.id, {
-        phone,
-      });
-
-      return send(200, {
-        token: session.token,
-        expiresAt: session.expiresAt,
-        ...buildMePayload(db, user, session),
-      });
+      return send(response.status, response.body);
     },
   },
   {
     method: 'POST',
     path: '/api/auth/logout',
     auth: true,
-    handler({ db, context, session, send }) {
-      revokeSession(db, session.id);
-      audit(db, context, 'logout', 'session', session.id, {});
+    async handler({ db, context, session, send }) {
+      await atomicWorkflow(db, function* (tx) {
+        yield revokeSession(tx, session.id);
+        yield audit(tx, context, 'logout', 'session', session.id, {});
+      });
       return send(200, { ok: true });
     },
   },
@@ -253,31 +226,39 @@ export const authRoutes = [
     method: 'GET',
     path: '/api/auth/me',
     auth: true,
-    handler({ db, user, session, send }) {
-      const row = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
-      return send(200, buildMePayload(db, row, session));
+    async handler({ db, user, session, send }) {
+      const row = await statement(db, 'SELECT * FROM users WHERE id = ?').get(user.id);
+      assert(row?.status === 'active', 401, 'UNAUTHORIZED', 'سجّل الدخول أولاً');
+      return send(200, await buildMePayload(db, row, session));
     },
   },
   {
     method: 'POST',
     path: '/api/auth/change-password',
     auth: true,
-    handler({ db, body, user, session, context, send }) {
+    async handler({ db, body, user, session, context, send }) {
       assert(body.currentPassword, 400, 'VALIDATION', 'كلمة المرور الحالية مطلوبة');
       const problem = passwordProblem(body.newPassword);
       assert(!problem, 400, 'WEAK_PASSWORD', problem || 'كلمة المرور الجديدة غير صالحة');
 
-      const row = db.prepare('SELECT * FROM users WHERE id = ?').get(user.id);
-      if (!row || !verifyPassword(body.currentPassword, row.password_salt, row.password_hash)) {
-        return send(401, { error: { code: 'INVALID_CREDENTIALS', message: 'كلمة المرور الحالية غير صحيحة' } });
-      }
-
-      const { hash, salt } = hashPassword(String(body.newPassword));
-      db.prepare('UPDATE users SET password_hash = ?, password_salt = ?, updated_at = ? WHERE id = ?')
-        .run(hash, salt, nowIso(), user.id);
-      revokeAllUserSessions(db, user.id, session.id);
-      audit(db, context, 'password_change', 'user', user.id, {});
-      return send(200, { ok: true });
+      const response = await atomicWorkflow(db, function* (tx) {
+        const lock = typeof tx.prepare === 'function' ? '' : ' FOR UPDATE';
+        const row = yield statement(tx, 'SELECT * FROM users WHERE id = ?' + lock).get(user.id);
+        const currentSession = yield statement(tx,
+          'SELECT id FROM sessions WHERE id = ? AND user_id = ? AND revoked_at IS NULL AND expires_at > ?'
+        ).get(session.id, user.id, nowIso());
+        assert(row?.status === 'active' && currentSession, 401, 'UNAUTHORIZED', 'سجّل الدخول أولاً');
+        if (!verifyPassword(body.currentPassword, row.password_salt, row.password_hash)) {
+          return { status: 401, body: { error: { code: 'INVALID_CREDENTIALS', message: 'كلمة المرور الحالية غير صحيحة' } } };
+        }
+        const { hash, salt } = hashPassword(String(body.newPassword));
+        yield statement(tx, 'UPDATE users SET password_hash = ?, password_salt = ?, updated_at = ? WHERE id = ?')
+          .run(hash, salt, nowIso(), user.id);
+        yield revokeAllUserSessions(tx, user.id, session.id);
+        yield audit(tx, context, 'password_change', 'user', user.id, {});
+        return { status: 200, body: { ok: true } };
+      });
+      return send(response.status, response.body);
     },
   },
 ];
