@@ -17,6 +17,7 @@ import {
   bookSlot,
   bookingDetail,
   nextPublicId,
+  offerById,
   releaseSlot,
   reservationDetail,
   restoreOfferStock,
@@ -295,18 +296,7 @@ export const patientRoutes = [
           if (existing) return { id: existing.id, replayed: true };
         }
 
-        const offer = yield statement(tx,
-          `SELECT
-             o.*,
-             p.status AS "pharmacyStatus",
-             p.user_id AS "pharmacyUserId",
-             m.active AS "medicineActive",
-             m.name AS "medicineName"
-           FROM pharmacy_offers o
-           JOIN pharmacies p ON p.id = o.pharmacy_id
-           JOIN medicines m ON m.id = o.medicine_id
-           WHERE o.id = ?` + lockClause(tx, ' FOR UPDATE OF o, p, m'),
-        ).get(offerId);
+        const offer = yield offerById(tx, offerId, { lock: true });
         assert(offer, 404, 'NOT_FOUND', 'عرض الدواء غير موجود');
         assert(offer.pharmacyStatus === 'verified', 409, 'PHARMACY_UNAVAILABLE', 'الصيدلية غير متاحة');
         assert(offer.medicineActive === 1, 409, 'MEDICINE_UNAVAILABLE', 'الدواء غير متاح');

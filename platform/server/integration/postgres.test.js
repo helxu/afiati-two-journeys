@@ -1,3 +1,4 @@
+import { pharmacyRoutes } from '../src/routes/pharmacy.js';
 import { clinicRoutes } from '../src/routes/clinic.js';
 import { patientRoutes } from '../src/routes/patient.js';
 import { expireReservations } from '../src/domain.js';
@@ -306,9 +307,9 @@ test('PostgreSQL patient routes: concurrent bookings, idempotency, inventory and
   };
   const ids = {};
   const phone = n => '99' + n + String(suffix.replace(/[^0-9]/g,'')+'0000000000').slice(0,9);
-  const fixturePhones = [phone(1),phone(2),phone(3),phone(4),phone(5)];
+  const fixturePhones = [phone(1),phone(2),phone(3),phone(4),phone(5),phone(6)];
   async function route(user, method, path, body={}, params={}) {
-    const item=[...patientRoutes,...clinicRoutes].find(r=>r.method===method&&r.path===path);
+    const item=[...patientRoutes,...clinicRoutes,...pharmacyRoutes].find(r=>r.method===method&&r.path===path);
     assert.ok(item,path);
     assert.ok(item.roles.includes(user.role));
     const url = new URL('http://localhost'+path);
@@ -329,10 +330,11 @@ test('PostgreSQL patient routes: concurrent bookings, idempotency, inventory and
       const id=async(sql,args)=>(await tx.query(sql,args)).rows[0].id;
       const user=async(n,role)=>id("INSERT INTO afiati.users(phone,name,password_hash,password_salt,role,created_at,updated_at) VALUES($1,'Synthetic test','synthetic','synthetic',$2,$3,$3) RETURNING id",[phone(n),role,now]);
       ids.a=await user(1,'patient');ids.b=await user(2,'patient');
-      ids.clinicUser=await user(3,'clinic');ids.pharmacyUser=await user(4,'pharmacy');ids.otherClinicUser=await user(5,'clinic');
+      ids.clinicUser=await user(3,'clinic');ids.pharmacyUser=await user(4,'pharmacy');ids.otherClinicUser=await user(5,'clinic');ids.otherPharmacyUser=await user(6,'pharmacy');
       ids.clinic=await id("INSERT INTO afiati.clinics(user_id,name,city,area,address,phone,license_number,status,created_at,updated_at) VALUES($1,'Test clinic','Test','Test','Test','000',$2,'verified',$3,$3) RETURNING id",[ids.clinicUser,suffix+'-C',now]);
       ids.otherClinic=await id("INSERT INTO afiati.clinics(user_id,name,city,area,address,phone,license_number,status,created_at,updated_at) VALUES($1,'Other clinic','Test','Test','Test','000',$2,'verified',$3,$3) RETURNING id",[ids.otherClinicUser,suffix+'-OC',now]);
       ids.pharmacy=await id("INSERT INTO afiati.pharmacies(user_id,name,city,area,address,phone,license_number,status,created_at,updated_at) VALUES($1,'Test pharmacy','Test','Test','Test','000',$2,'verified',$3,$3) RETURNING id",[ids.pharmacyUser,suffix+'-P',now]);
+      ids.otherPharmacy=await id("INSERT INTO afiati.pharmacies(user_id,name,city,area,address,phone,license_number,status,created_at,updated_at) VALUES($1,'Other pharmacy','Test','Test','Test','000',$2,'verified',$3,$3) RETURNING id",[ids.otherPharmacyUser,suffix+'-OP',now]);
       ids.doctor=await id("INSERT INTO afiati.doctors(clinic_id,name,specialty,fee,created_at,updated_at) VALUES($1,'Test doctor','Test',100,$2,$2) RETURNING id",[ids.clinic,now]);
       ids.slot=await id("INSERT INTO afiati.doctor_slots(doctor_id,slot_date,slot_time,created_at,updated_at) VALUES($1,$2,'10:00',$3,$3) RETURNING id",[ids.doctor,date,now]);
       ids.slot2=await id("INSERT INTO afiati.doctor_slots(doctor_id,slot_date,slot_time,created_at,updated_at) VALUES($1,$2,'11:00',$3,$3) RETURNING id",[ids.doctor,date,now]);
@@ -448,6 +450,75 @@ test('PostgreSQL patient routes: concurrent bookings, idempotency, inventory and
     const expired=await Promise.all([expireReservations(runtime,config),expireReservations(runtime,config)]);
     assert.equal(expired[0]+expired[1],1);
     assert.equal((await db.query('SELECT quantity FROM afiati.pharmacy_offers WHERE id=$1',[ids.offer])).rows[0].quantity,1);
+    // Exercise all pharmacy routes and concurrent patient/provider decisions.
+    const pharmacy = {id:ids.pharmacyUser,role:'pharmacy',phone:phone(4)};
+    const otherPharmacy = {id:ids.otherPharmacyUser,role:'pharmacy',phone:phone(6)};
+    const callPharmacy=(method,path,body={},params={})=>route(pharmacy,method,path,body,params);
+    const quantity=async()=> (await db.query('SELECT quantity FROM afiati.pharmacy_offers WHERE id=$1',[ids.offer])).rows[0].quantity;
+    const profileP=await callPharmacy('GET','/api/pharmacy/profile');
+    assert.equal(profileP.body.data.id,ids.pharmacy);
+    assert.equal(profileP.body.data.userId,pharmacy.id);
+    assert.equal((await callPharmacy('PATCH','/api/pharmacy/profile',{name:'Updated pharmacy'})).body.data.name,'Updated pharmacy');
+    await db.query("UPDATE afiati.pharmacies SET status='rejected' WHERE id=$1",[ids.pharmacy]);
+    assert.equal((await callPharmacy('GET','/api/pharmacy/stats')).status,403);
+    assert.equal((await callPharmacy('POST','/api/pharmacy/profile/resubmit')).body.status,'pending');
+    await db.query("UPDATE afiati.pharmacies SET status='verified' WHERE id=$1",[ids.pharmacy]);
+    const duplicateOffer=await callPharmacy('POST','/api/pharmacy/offers',{medicineId:ids.medicine,price:200,quantity:5});
+    assert.equal(duplicateOffer.status,409);
+    assert.equal((await route(otherPharmacy,'PATCH','/api/pharmacy/offers/:id',{quantity:999},{id:ids.offer})).status,404);
+    const updateOffer=await callPharmacy('PATCH','/api/pharmacy/offers/:id',{price:125,quantity:4},{id:ids.offer});
+    assert.equal(updateOffer.status,200);
+    assert.equal(updateOffer.body.data.quantity,4);
+    assert.equal(updateOffer.body.data.status,'in_stock');
+    const listOffers=await callPharmacy('GET','/api/pharmacy/offers',{q:suffix});
+    assert.equal(listOffers.body.data.length,1);
+    assert.equal(listOffers.body.data[0].medicineId,ids.medicine);
+    // A second pharmacy can offer the same medicine, but cannot modify our offer.
+    const otherOffer=await route(otherPharmacy,'POST','/api/pharmacy/offers',{medicineId:ids.medicine,price:200,quantity:2});
+    assert.equal(otherOffer.status,201);
+    assert.equal(otherOffer.body.data.pharmacy_id,ids.otherPharmacy);
+    assert.equal((await route(otherPharmacy,'DELETE','/api/pharmacy/offers/:id',{}, {id:otherOffer.body.data.id})).status,200);
+    const order=await reserve(a,'pharmacy-flow');
+    assert.equal(order.status,201);
+    const orderId=order.body.data.id;
+    assert.equal(await quantity(),3);
+    assert.equal((await route(otherPharmacy,'POST','/api/pharmacy/reservations/:id/confirm',{}, {id:orderId})).status,404);
+    const orders=await callPharmacy('GET','/api/pharmacy/reservations',{status:'pending'});
+    assert.ok(orders.body.data.some(r=>r.id===orderId));
+    assert.equal((await callPharmacy('GET','/api/pharmacy/reservations/:id',{}, {id:orderId})).body.data.id,orderId);
+    assert.equal((await callPharmacy('POST','/api/pharmacy/reservations/:id/confirm',{}, {id:orderId})).body.data.status,'confirmed');
+    assert.equal((await callPharmacy('POST','/api/pharmacy/reservations/:id/ready',{}, {id:orderId})).body.data.status,'ready');
+    assert.equal((await callPharmacy('POST','/api/pharmacy/reservations/:id/complete',{}, {id:orderId})).body.data.status,'completed');
+    assert.equal(await quantity(),3);
+    const pharmacyStats=await callPharmacy('GET','/api/pharmacy/stats');
+    assert.equal(pharmacyStats.body.data.reservations.completed,1);
+    assert.equal(pharmacyStats.body.data.revenue,125);
+    const rejectOrder=await reserve(b,'pharmacy-reject');
+    assert.equal(rejectOrder.status,201);
+    const [patientCancel,pharmacyReject]=await Promise.all([
+      route(b,'POST','/api/patient/reservations/:id/cancel',{}, {id:rejectOrder.body.data.id}),
+      callPharmacy('POST','/api/pharmacy/reservations/:id/reject',{reason:'Synthetic test'},{id:rejectOrder.body.data.id})
+    ]);
+    assert.deepEqual([patientCancel.status,pharmacyReject.status].sort(),[200,409]);
+    assert.equal(await quantity(),3);
+    const rejectAgain=await reserve(b,'pharmacy-reject-repeat');
+    assert.equal(rejectAgain.status,201);
+    const rejectedId=rejectAgain.body.data.id;
+    assert.equal((await callPharmacy('POST','/api/pharmacy/reservations/:id/reject',{reason:'Synthetic test'},{id:rejectedId})).body.data.status,'rejected');
+    assert.equal((await callPharmacy('POST','/api/pharmacy/reservations/:id/reject',{reason:'Synthetic test'},{id:rejectedId})).body.data.status,'rejected');
+    assert.equal(await quantity(),3);
+    // Updating price only cannot restore stock deducted by a simultaneous reservation.
+    const [priceEdit,newReservation]=await Promise.all([
+      callPharmacy('PATCH','/api/pharmacy/offers/:id',{price:150},{id:ids.offer}),
+      reserve(a,'price-edit-race')
+    ]);
+    assert.equal(priceEdit.status,200);assert.equal(newReservation.status,201);
+    assert.equal(await quantity(),2);
+    assert.equal((await route(a,'POST','/api/patient/reservations/:id/cancel',{}, {id:newReservation.body.data.id})).status,200);
+    assert.equal(await quantity(),3);
+    assert.equal((await callPharmacy('DELETE','/api/pharmacy/offers/:id',{}, {id:ids.offer})).status,200);
+    assert.equal(await quantity(),0);
+
   } finally {
     try {
       await db.transaction(async tx=>{

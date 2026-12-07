@@ -82,8 +82,9 @@ export function getClinicByUserId(db, userId, { lock = false } = {}) {
   return mapResult(statement(db, 'SELECT * FROM clinics WHERE user_id = ?' + clause).get(userId), row => row || null);
 }
 
-export function getPharmacyByUserId(db, userId) {
-  return mapResult(statement(db, 'SELECT * FROM pharmacies WHERE user_id = ?').get(userId), row => row || null);
+export function getPharmacyByUserId(db, userId, { lock = false } = {}) {
+  const clause = lock && typeof db.prepare !== 'function' ? ' FOR NO KEY UPDATE' : '';
+  return mapResult(statement(db, 'SELECT * FROM pharmacies WHERE user_id = ?' + clause).get(userId), row => row || null);
 }
 
 export function requireVerifiedClinic(db, user, options = {}) {
@@ -96,15 +97,14 @@ export function requireVerifiedClinic(db, user, options = {}) {
   });
 }
 
-export function requireVerifiedPharmacy(db, user) {
-  const pharmacy = getPharmacyByUserId(db, user.id);
-  if (!pharmacy) fail(404, 'PHARMACY_NOT_FOUND', 'لا يوجد ملف صيدلية مرتبط بهذا الحساب');
-  if (pharmacy.status !== 'verified') {
-    fail(403, 'PROVIDER_NOT_VERIFIED', 'حساب الصيدلية بانتظار التحقق أو غير مفعّل', {
-      status: pharmacy.status,
-    });
-  }
-  return pharmacy;
+export function requireVerifiedPharmacy(db, user, options = {}) {
+  return mapResult(getPharmacyByUserId(db, user.id, options), pharmacy => {
+    if (!pharmacy) fail(404, 'PHARMACY_NOT_FOUND', 'لا يوجد ملف صيدلية مرتبط بهذا الحساب');
+    if (pharmacy.status !== 'verified') {
+      fail(403, 'PROVIDER_NOT_VERIFIED', 'حساب الصيدلية بانتظار التحقق أو غير مفعّل', { status: pharmacy.status });
+    }
+    return pharmacy;
+  });
 }
 
 export function bookingDetail(db, bookingId) {
@@ -120,8 +120,9 @@ export function bookingForClinic(db, clinicId, bookingId, { lock = false } = {})
   return mapResult(statement(db, `${BOOKING_SELECT} WHERE b.clinic_id = ? AND b.id = ?` + clause).get(clinicId, bookingId), row => row || null);
 }
 
-export function reservationForPharmacy(db, pharmacyId, reservationId) {
-  return mapResult(statement(db, `${RESERVATION_SELECT} WHERE r.pharmacy_id = ? AND r.id = ?`).get(pharmacyId, reservationId), row => row || null);
+export function reservationForPharmacy(db, pharmacyId, reservationId, { lock = false } = {}) {
+  const clause = lock && typeof db.prepare !== 'function' ? ' FOR NO KEY UPDATE OF r' : '';
+  return mapResult(statement(db, `${RESERVATION_SELECT} WHERE r.pharmacy_id = ? AND r.id = ?` + clause).get(pharmacyId, reservationId), row => row || null);
 }
 
 export function clinicDoctor(db, clinicId, doctorId, { lock = false } = {}) {
@@ -183,6 +184,28 @@ export function nextPublicId(db, table, prefix, dateIso) {
   if (typeof db.prepare === 'function') return allocate();
   return db.query('SELECT pg_advisory_xact_lock($1::integer, $2::integer)',
     [table === 'bookings' ? 617244 : 617245, Number(datePart)]).then(allocate);
+}
+
+export function offerById(db, offerId, { lock = false } = {}) {
+  const select = `SELECT o.*, p.status AS "pharmacyStatus", p.user_id AS "pharmacyUserId",
+      m.active AS "medicineActive", m.name AS "medicineName"
+    FROM pharmacy_offers o JOIN pharmacies p ON p.id = o.pharmacy_id
+    JOIN medicines m ON m.id = o.medicine_id WHERE o.id = ?`;
+  if (!lock || typeof db.prepare === 'function') {
+    return mapResult(statement(db, select).get(offerId), row => row || null);
+  }
+  return (async () => {
+    const scope = await statement(db, select).get(offerId);
+    if (!scope) return null;
+    const pharmacy = await statement(db, 'SELECT id FROM pharmacies WHERE id = ? FOR NO KEY UPDATE').get(scope.pharmacy_id);
+    if (!pharmacy) return null;
+    const medicine = await statement(db, 'SELECT id FROM medicines WHERE id = ? FOR NO KEY UPDATE').get(scope.medicine_id);
+    if (!medicine) return null;
+    const offer = await statement(db, 'SELECT id FROM pharmacy_offers WHERE id = ? AND pharmacy_id = ? AND medicine_id = ? FOR NO KEY UPDATE')
+      .get(offerId, scope.pharmacy_id, scope.medicine_id);
+    if (!offer) return null;
+    return (await statement(db, select).get(offerId)) || null;
+  })();
 }
 
 export function stockStatus(quantity) {
