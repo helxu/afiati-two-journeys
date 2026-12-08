@@ -3,6 +3,7 @@ import path from 'node:path';
 import http from 'node:http';
 import { config as defaultConfig } from './config.js';
 import { openDatabase, closeDatabase } from './db.js';
+import { openPostgres, testDatabaseOptions } from './postgres.js';
 import { seedDemo, ensureUpcomingSlots } from './seed.js';
 import { expireReservations } from './domain.js';
 import {
@@ -194,13 +195,57 @@ export function createApp(options = {}) {
     console.error('[afiati] expire reservations failed', error.message);
   }
 
+  return buildHttpApp(config, db, { closeDb: () => closeDatabase(db) });
+}
+
+// This entry point is deliberately limited to disposable loopback test
+// databases. The deployment entry point remains blocked until release review.
+export async function createPostgresTestApp() {
+  const options = testDatabaseOptions();
+  const owner = await openPostgres(options);
+  try {
+    if (!await owner.ready()) throw new Error('PostgreSQL schema is not ready');
+    // Exercise the actual runtime permissions, even though the CI pool
+    // authenticates as the disposable migration owner.
+    const transaction = callback => owner.transaction(async tx => {
+      await tx.query('SET LOCAL ROLE afiati_app');
+      return callback(tx);
+    });
+    const db = Object.freeze({
+      transaction,
+      query: (sql, params = []) => transaction(tx => tx.query(sql, params)),
+    });
+    const role = await db.query('SELECT current_user AS role');
+    if (role.rows[0]?.role !== 'afiati_app') throw new Error('Unexpected runtime role');
+    const config = {
+      ...defaultConfig, env: 'test', host: '127.0.0.1', port: 0,
+      demoMode: false, seedDemo: false, autoSlotsDays: 0,
+      isTest: true, trustProxy: false, logRequests: false,
+      rateLimitEnabled: false, timezone: 'Asia/Aden',
+      sessionTtlMs: 60 * 60 * 1000,
+    };
+    await expireReservations(db, config);
+    return buildHttpApp(config, db, {
+      closeDb: () => owner.close(),
+      readiness: async () => {
+        const result = await db.query('SELECT 1 AS ok');
+        return result.rows[0]?.ok === 1;
+      },
+    });
+  } catch (error) {
+    await owner.close();
+    throw error;
+  }
+}
+
+function buildHttpApp(config, db, { closeDb, readiness = null }) {
   const routes = buildRoutes();
+  let expiryTask = null;
   const expiryTimer = setInterval(() => {
-    try {
-      expireReservations(db, config);
-    } catch (error) {
-      console.error('[afiati] expire reservations failed', error.message);
-    }
+    if (expiryTask) return;
+    expiryTask = Promise.resolve().then(() => expireReservations(db, config))
+      .catch(() => console.error('[afiati] expire reservations failed'))
+      .finally(() => { expiryTask = null; });
   }, 60_000);
   expiryTimer.unref?.();
 
@@ -249,6 +294,11 @@ export function createApp(options = {}) {
       }
 
       if (pathname === '/api/health') {
+        if (readiness) {
+          let ready = false;
+          try { ready = await readiness(); } catch { /* no database details */ }
+          if (!ready) return sendJson(res, 503, { ok: false, service: 'afiati-platform' }, requestId);
+        }
         return sendJson(res, 200, {
           ok: true,
           service: 'afiati-platform',
@@ -331,14 +381,16 @@ export function createApp(options = {}) {
         }, requestId);
       }
 
-      if (String(error.code || '').startsWith('SQLITE_CONSTRAINT')) {
+      if (String(error.code || '').startsWith('SQLITE_CONSTRAINT') ||
+          ['23503', '23505', '23514', '40001', '40P01'].includes(error.code)) {
         return sendJson(res, 409, {
           error: { code: 'CONFLICT', message: 'تعارض في البيانات، حدّث الصفحة وحاول مجدداً' },
           requestId,
         }, requestId);
       }
 
-      console.error(`[afiati] ${requestId}`, error);
+      if (readiness) console.error(`[afiati] ${requestId} database/request failure`);
+      else console.error(`[afiati] ${requestId}`, error);
       return sendJson(res, 500, {
         error: { code: 'INTERNAL_ERROR', message: 'حدث خطأ غير متوقع' },
         requestId,
@@ -346,10 +398,16 @@ export function createApp(options = {}) {
     }
   });
 
-  async function close() {
-    clearInterval(expiryTimer);
-    await new Promise((resolve) => server.close(() => resolve()));
-    closeDatabase(db);
+  let closing = null;
+  function close() {
+    if (closing) return closing;
+    closing = (async () => {
+      clearInterval(expiryTimer);
+      await new Promise((resolve) => server.close(() => resolve()));
+      if (expiryTask) await expiryTask;
+      await closeDb();
+    })();
+    return closing;
   }
 
   return { server, db, config, close };

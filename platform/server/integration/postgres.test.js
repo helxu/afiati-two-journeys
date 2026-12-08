@@ -1,3 +1,4 @@
+import { createPostgresTestApp } from '../src/app.js';
 import { adminRoutes } from '../src/routes/admin.js';
 import { pharmacyRoutes } from '../src/routes/pharmacy.js';
 import { clinicRoutes } from '../src/routes/clinic.js';
@@ -5,7 +6,7 @@ import { patientRoutes } from '../src/routes/patient.js';
 import { expireReservations } from '../src/domain.js';
 import { authRoutes } from '../src/routes/auth.js';
 import { notificationRoutes } from '../src/routes/notifications.js';
-import { authenticate, hashToken, notify, requestContext, createSession } from '../src/security.js';
+import { authenticate, hashToken, notify, requestContext, createSession, hashPassword } from '../src/security.js';
 import { publicRoutes } from '../src/routes/public.js';
 // Requires an isolated loopback database named afiati_test (or afiati_test_*).
 // The API still uses SQLite; these are real PostgreSQL foundation tests.
@@ -589,10 +590,134 @@ test('PostgreSQL patient routes: concurrent bookings, idempotency, inventory and
         await tx.query('DELETE FROM afiati.bookings WHERE patient_user_id IN (SELECT id FROM afiati.users WHERE phone=ANY($1::text[]))',[fixturePhones]);
         await tx.query('DELETE FROM afiati.reservations WHERE patient_user_id IN (SELECT id FROM afiati.users WHERE phone=ANY($1::text[]))',[fixturePhones]);
         await tx.query('DELETE FROM afiati.audit_logs WHERE actor_user_id IN (SELECT id FROM afiati.users WHERE phone=ANY($1::text[]))',[fixturePhones]);
+        // Delete fixture providers before their verifying admin accounts.
+        await tx.query('DELETE FROM afiati.clinics WHERE user_id IN (SELECT id FROM afiati.users WHERE phone=ANY($1::text[]))',[fixturePhones]);
+        await tx.query('DELETE FROM afiati.pharmacies WHERE user_id IN (SELECT id FROM afiati.users WHERE phone=ANY($1::text[]))',[fixturePhones]);
         await tx.query('DELETE FROM afiati.users WHERE phone=ANY($1::text[])',[fixturePhones]);
         if(ids.medicine)await tx.query('DELETE FROM afiati.medicines WHERE id=$1',[ids.medicine]);
         if(ids.adminMedicine)await tx.query('DELETE FROM afiati.medicines WHERE id=$1',[ids.adminMedicine]);
       });
     } finally {await db.close();}
+  }
+});
+
+
+test('PostgreSQL HTTP: real server, authorization and end-to-end clinic/pharmacy journeys', async () => {
+  const pool = await createPostgresPool(testDatabaseOptions());
+  const owner = postgresDatabase(pool);
+  const suffix = randomUUID();
+  const digits = String(BigInt('0x' + suffix.replaceAll('-', '')) % 100000000n).padStart(8, '0');
+  const phone = n => '98' + n + digits;
+  const fixturePhones = [1,2,3,4,5].map(phone);
+  const password = 'SyntheticHttp#2026';
+  let medicineId;
+  let app;
+  let base;
+  async function api(path, {method='GET',token,body,expected=200}={}) {
+    const response = await fetch(base + path, {
+      method, signal: AbortSignal.timeout(10000),
+      headers: {
+        ...(token ? {authorization: 'Bearer ' + token} : {}),
+        ...(body !== undefined ? {'content-type':'application/json'} : {}),
+      },
+      ...(body !== undefined ? {body:JSON.stringify(body)} : {}),
+    });
+    const result = await response.json();
+    assert.equal(response.status, expected, method + ' ' + path + ' ' + JSON.stringify(result));
+    assert.ok(response.headers.get('x-request-id'));
+    assert.equal(response.headers.get('x-content-type-options'),'nosniff');
+    return result;
+  }
+  const post=(path,token,body,expected=200)=>api(path,{method:'POST',token,body,expected});
+  try {
+    await applyPostgresMigrations(pool);
+    const {hash,salt}=hashPassword(password);
+    const now=new Date().toISOString();
+    await owner.query("INSERT INTO afiati.users (phone,name,password_hash,password_salt,role,created_at,updated_at) VALUES ($1,'HTTP test admin',$2,$3,'admin',$4,$4)",[phone(1),hash,salt,now]);
+    app=await createPostgresTestApp();
+    await new Promise((resolve,reject)=>{
+      app.server.once('error',reject);
+      app.server.listen(0,'127.0.0.1',resolve);
+    });
+    base='http://127.0.0.1:'+app.server.address().port;
+    assert.equal((await api('/api/health')).ok,true);
+    assert.equal((await api('/api/health')).demoMode,false);
+    assert.equal((await api('/api/public/meta')).demo,false);
+    await api('/api/admin/stats',{expected:401});
+    const admin=await post('/api/auth/login',null,{phone:phone(1),password});
+    const patient=await post('/api/auth/register/patient',null,{phone:phone(2),password,name:'HTTP patient'},201);
+    const second=await post('/api/auth/register/patient',null,{phone:phone(5),password,name:'Other HTTP patient'},201);
+    await api('/api/admin/stats',{token:patient.token,expected:403});
+    const provider=(n,role)=>post('/api/auth/register/provider',null,{
+      role, name:'HTTP '+role+' manager', providerName:'HTTP '+role+' '+suffix,
+      phone:phone(n),password,city:'HTTP Test City',area:'Test area',address:'Synthetic address',
+      licenseNumber:role+'-'+suffix,
+    },201);
+    const clinic=await provider(3,'clinic');
+    const pharmacy=await provider(4,'pharmacy');
+    assert.equal(clinic.provider.status,'pending');
+    assert.equal(pharmacy.provider.status,'pending');
+    await api('/api/clinic/stats',{token:clinic.token,expected:403});
+    await api('/api/pharmacy/stats',{token:pharmacy.token,expected:403});
+    await post('/api/admin/providers/clinic/'+clinic.provider.id+'/verify',admin.token);
+    await post('/api/admin/providers/pharmacy/'+pharmacy.provider.id+'/verify',admin.token);
+    const doctor=(await post('/api/clinic/doctors',clinic.token,{
+      name:'HTTP doctor '+suffix,specialty:'Test specialty',fee:2500,experience:2,
+    },201)).data;
+    const date=new Date(Date.now()+86400000).toISOString().slice(0,10);
+    await post('/api/clinic/slots',clinic.token,{doctorId:doctor.id,date,times:['10:00','11:00']},201);
+    const doctors=await api('/api/public/doctors?q='+encodeURIComponent(suffix));
+    assert.ok(doctors.data.some(row=>row.id===doctor.id));
+    const doctorDetail=(await api('/api/public/doctors/'+doctor.id)).data;
+    const slot=doctorDetail.slots[0];
+    assert.ok(slot);
+    const booking=(await post('/api/patient/bookings',patient.token,{
+      slotId:slot.id,patientName:'HTTP patient',phone:phone(2),clientRequestId:'http-book-'+suffix,
+    },201)).data;
+    await api('/api/patient/bookings/'+booking.id,{token:second.token,expected:404});
+    await post('/api/clinic/bookings/'+booking.id+'/confirm',clinic.token);
+    assert.equal((await api('/api/patient/bookings/'+booking.id,{token:patient.token})).data.status,'confirmed');
+    await post('/api/clinic/bookings/'+booking.id+'/complete',clinic.token);
+    const medicine=(await post('/api/admin/medicines',admin.token,{
+      name:'HTTP medicine '+suffix,generic:'Synthetic generic',barcode:'HTTP-'+suffix,
+    },201)).data;
+    medicineId=medicine.id;
+    const offer=(await post('/api/pharmacy/offers',pharmacy.token,{medicineId,price:1200,quantity:5},201)).data;
+    const listing=await api('/api/public/medicines?q='+encodeURIComponent(suffix));
+    assert.ok(listing.data.some(row=>row.id===medicineId));
+    const reservation=(await post('/api/patient/reservations',patient.token,{
+      offerId:offer.id,quantity:2,patientName:'HTTP patient',phone:phone(2),clientRequestId:'http-order-'+suffix,
+    },201)).data;
+    await api('/api/patient/reservations/'+reservation.id,{token:second.token,expected:404});
+    await post('/api/pharmacy/reservations/'+reservation.id+'/confirm',pharmacy.token);
+    await post('/api/pharmacy/reservations/'+reservation.id+'/ready',pharmacy.token);
+    await post('/api/pharmacy/reservations/'+reservation.id+'/complete',pharmacy.token);
+    assert.equal((await api('/api/patient/reservations/'+reservation.id,{token:patient.token})).data.status,'completed');
+    const after=await api('/api/public/medicines/'+medicineId);
+    assert.equal(after.data.offers.find(row=>row.id===offer.id).quantity,3);
+    const notices=await api('/api/notifications',{token:patient.token});
+    assert.ok(notices.data.some(row=>row.type==='booking_confirmed'));
+    assert.ok(notices.data.some(row=>row.type==='reservation_completed'));
+    assert.equal((await api('/api/admin/stats',{token:admin.token})).data.bookings.completed>=1,true);
+    await post('/api/admin/users/'+patient.user.id+'/suspend',admin.token);
+    await api('/api/auth/me',{token:patient.token,expected:401});
+    await post('/api/admin/users/'+patient.user.id+'/reactivate',admin.token);
+    await api('/api/auth/me',{token:patient.token,expected:401});
+    const relogin=await post('/api/auth/login',null,{phone:phone(2),password});
+    await post('/api/auth/logout',relogin.token);
+    await api('/api/auth/me',{token:relogin.token,expected:401});
+  } finally {
+    try {
+      if(app)await app.close();
+      await owner.transaction(async tx=>{
+        await tx.query('DELETE FROM afiati.bookings WHERE patient_user_id IN (SELECT id FROM afiati.users WHERE phone=ANY($1::text[]))',[fixturePhones]);
+        await tx.query('DELETE FROM afiati.reservations WHERE patient_user_id IN (SELECT id FROM afiati.users WHERE phone=ANY($1::text[]))',[fixturePhones]);
+        await tx.query('DELETE FROM afiati.audit_logs WHERE actor_user_id IN (SELECT id FROM afiati.users WHERE phone=ANY($1::text[]))',[fixturePhones]);
+        await tx.query('DELETE FROM afiati.clinics WHERE user_id IN (SELECT id FROM afiati.users WHERE phone=ANY($1::text[]))',[fixturePhones]);
+        await tx.query('DELETE FROM afiati.pharmacies WHERE user_id IN (SELECT id FROM afiati.users WHERE phone=ANY($1::text[]))',[fixturePhones]);
+        await tx.query('DELETE FROM afiati.users WHERE phone=ANY($1::text[])',[fixturePhones]);
+        if(medicineId) await tx.query('DELETE FROM afiati.medicines WHERE id=$1',[medicineId]);
+      });
+    } finally {await owner.close();}
   }
 });
