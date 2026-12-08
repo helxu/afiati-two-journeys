@@ -4,6 +4,7 @@ import http from 'node:http';
 import { config as defaultConfig } from './config.js';
 import { openDatabase, closeDatabase } from './db.js';
 import { openPostgres, testDatabaseOptions } from './postgres.js';
+import { openRuntimeDatabase } from './runtime.js';
 import { seedDemo, ensureUpcomingSlots } from './seed.js';
 import { expireReservations } from './domain.js';
 import {
@@ -234,6 +235,27 @@ export async function createPostgresTestApp() {
     });
   } catch (error) {
     await owner.close();
+    throw error;
+  }
+}
+
+// Shared staging server. The server entry point is the only remote opt-in;
+// CI calls this factory with a separate restricted test login.
+export async function createPostgresRuntimeApp(config, options) {
+  if (config.demoMode !== false || config.seedDemo !== false || config.autoSlotsDays !== 0) {
+    throw new Error('PostgreSQL runtime cannot seed demo data');
+  }
+  const db = await openRuntimeDatabase(options);
+  try {
+    const admins = await db.query("SELECT id FROM users WHERE role='admin' AND status='active' LIMIT 1");
+    if (!admins.rowCount) throw new Error('Create the first administrator before starting the staging server');
+    await expireReservations(db, config);
+    return buildHttpApp(config, db, {
+      closeDb: () => db.close(),
+      readiness: async () => (await db.query('SELECT 1 AS ok')).rows[0]?.ok === 1,
+    });
+  } catch (error) {
+    await db.close();
     throw error;
   }
 }

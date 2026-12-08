@@ -1,3 +1,5 @@
+import { createPostgresRuntimeApp } from '../src/app.js';
+import { openRuntimeDatabase, assertRuntimePrivileges, bootstrapFirstAdmin } from '../src/runtime.js';
 import { createPostgresTestApp } from '../src/app.js';
 import { adminRoutes } from '../src/routes/admin.js';
 import { pharmacyRoutes } from '../src/routes/pharmacy.js';
@@ -9,7 +11,7 @@ import { notificationRoutes } from '../src/routes/notifications.js';
 import { authenticate, hashToken, notify, requestContext, createSession, hashPassword } from '../src/security.js';
 import { publicRoutes } from '../src/routes/public.js';
 // Requires an isolated loopback database named afiati_test (or afiati_test_*).
-// The API still uses SQLite; these are real PostgreSQL foundation tests.
+// Real PostgreSQL schema, handlers, HTTP and restricted-runtime integration tests.
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -718,6 +720,83 @@ test('PostgreSQL HTTP: real server, authorization and end-to-end clinic/pharmacy
         await tx.query('DELETE FROM afiati.users WHERE phone=ANY($1::text[])',[fixturePhones]);
         if(medicineId) await tx.query('DELETE FROM afiati.medicines WHERE id=$1',[medicineId]);
       });
+    } finally {await owner.close();}
+  }
+});
+
+test('PostgreSQL staging runtime: separate restricted login and one-time administrator bootstrap', async () => {
+  const ownerOptions=testDatabaseOptions();
+  const pool=await createPostgresPool(ownerOptions);
+  const owner=postgresDatabase(pool);
+  const suffix=randomUUID().replaceAll('-','');
+  const role='afiati_ci_'+suffix;
+  // Random hex is safe for the deliberately isolated CREATE ROLE statement.
+  const rolePassword=randomUUID().replaceAll('-','')+randomUUID().replaceAll('-','');
+  const digits=String(BigInt('0x'+suffix)%100000000n).padStart(8,'0');
+  const phone='977'+digits;
+  const password='SyntheticAdmin#2026'+suffix;
+  const url=new URL(ownerOptions.connectionString);
+  url.username=role;
+  url.password=rolePassword;
+  const options=testDatabaseOptions({AFIATI_TEST_DATABASE_URL:url.toString()});
+  let runtime, app, createdRole=false;
+  try {
+    await applyPostgresMigrations(pool);
+    await assert.rejects(assertRuntimePrivileges(owner),/restricted login/);
+    await owner.query(`CREATE ROLE ${role} LOGIN INHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '${rolePassword}'`);
+    createdRole=true;
+    await owner.query(`GRANT afiati_app TO ${role}`);
+    runtime=await openRuntimeDatabase(options);
+    const current=await runtime.query('SELECT current_user AS login, session_user AS session_login');
+    assert.equal(current.rows[0].login,role);
+    assert.equal(current.rows[0].session_login,role);
+    await assert.rejects(runtime.query('UPDATE afiati.schema_migrations SET name=name'), e=>e.code==='42501');
+    await assert.rejects(runtime.query('DELETE FROM afiati.audit_logs'), e=>e.code==='42501');
+    const [first,second]=await Promise.allSettled([
+      bootstrapFirstAdmin(runtime,{phone,name:'CI Administrator',password}),
+      bootstrapFirstAdmin(runtime,{phone,name:'CI Administrator',password}),
+    ]);
+    assert.equal([first,second].filter(r=>r.status==='fulfilled').length,1);
+    assert.match([first,second].find(r=>r.status==='rejected').reason.message,/already exists/);
+    const stored=await owner.query('SELECT password_hash,role FROM afiati.users WHERE phone=$1',[phone]);
+    assert.equal(stored.rowCount,1);
+    assert.equal(stored.rows[0].role,'admin');
+    assert.notEqual(stored.rows[0].password_hash,password);
+    await runtime.close();runtime=null;
+    app=await createPostgresRuntimeApp({
+      rootDir:'',webDir:'',env:'production',host:'127.0.0.1',port:0,timezone:'Asia/Aden',
+      demoMode:false,seedDemo:false,autoSlotsDays:0,sessionTtlMs:60000,
+      corsOrigins:[],rateLimitEnabled:true,trustProxy:false,logRequests:false,bodyLimitBytes:1000000,
+    },options);
+    await new Promise((resolve,reject)=>{
+      app.server.once('error',reject);
+      app.server.listen(0,'127.0.0.1',resolve);
+    });
+    const base='http://127.0.0.1:'+app.server.address().port;
+    const health=await fetch(base+'/api/health',{signal:AbortSignal.timeout(10000)});
+    assert.equal(health.status,200);
+    assert.equal((await health.json()).demoMode,false);
+    const login=await fetch(base+'/api/auth/login',{
+      method:'POST',headers:{'content-type':'application/json'},
+      body:JSON.stringify({phone,password}),signal:AbortSignal.timeout(10000),
+    });
+    assert.equal(login.status,200);
+    const data=await login.json();
+    assert.equal(data.user.role,'admin');
+    const stats=await fetch(base+'/api/admin/stats',{
+      headers:{authorization:'Bearer '+data.token},signal:AbortSignal.timeout(10000),
+    });
+    assert.equal(stats.status,200);
+    assert.equal((await stats.json()).data.users.admins,1);
+  } finally {
+    try {
+      if(app)await app.close();
+      if(runtime)await runtime.close();
+      await owner.transaction(async tx=>{
+        await tx.query('DELETE FROM afiati.audit_logs WHERE actor_user_id IN (SELECT id FROM afiati.users WHERE phone=$1)',[phone]);
+        await tx.query('DELETE FROM afiati.users WHERE phone=$1',[phone]);
+      });
+      if(createdRole)await owner.query(`DROP ROLE ${role}`);
     } finally {await owner.close();}
   }
 });

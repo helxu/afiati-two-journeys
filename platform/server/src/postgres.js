@@ -1,4 +1,4 @@
-// PostgreSQL foundation. This does not replace the existing SQLite API yet.
+// PostgreSQL connection, migration and transaction primitives.
 import { readFile } from 'node:fs/promises';
 
 const loopback = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);

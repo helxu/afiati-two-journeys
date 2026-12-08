@@ -1,23 +1,21 @@
-import { createApp } from './app.js';
+import { createApp, createPostgresRuntimeApp } from './app.js';
+import { stagingRuntimeOptions } from './runtime.js';
 import { config } from './config.js';
 
-// Until the complete PostgreSQL runtime is implemented and tested, never
-// silently start the SQLite demo for a requested remote/staging deployment.
+// The remote/staging path never falls back to a SQLite demo.
+// Production stays blocked until the staging release gates are complete.
 const appEnv = (process.env.APP_ENV || '').trim().toLowerCase();
-if (process.env.DATABASE_URL || ['staging', 'production'].includes(appEnv)
-    || process.env.RAILWAY_PROJECT_ID || process.env.RAILWAY_ENVIRONMENT_ID) {
-  console.error('[afiati] Deployment blocked: PostgreSQL runtime migration is not complete. Use an isolated local demo only.');
-  process.exit(1);
-}
-
+const deployment = Boolean(process.env.DATABASE_URL || ['staging','production'].includes(appEnv) ||
+  process.env.NODE_ENV === 'production' || process.env.RAILWAY_PROJECT_ID || process.env.RAILWAY_ENVIRONMENT_ID);
 let app;
-
 try {
-  app = createApp();
+  app = deployment
+    ? await createPostgresRuntimeApp(config, stagingRuntimeOptions())
+    : createApp();
 } catch (error) {
-  console.error('[afiati] failed to start', error);
-  process.exitCode = 1;
-  throw error;
+  // Database errors may contain connection or query details; never log them.
+  console.error('[afiati] Deployment blocked or startup failed');
+  process.exit(1);
 }
 
 app.server.on('error', (error) => {
@@ -32,7 +30,7 @@ app.server.listen(config.port, config.host, () => {
     url: `http://${config.host}:${config.port}`,
     env: config.env,
     demoMode: config.demoMode,
-    dbPath: config.dbPath,
+    database: deployment ? 'postgresql' : 'sqlite',
   }));
   if (config.demoMode) {
     console.log('[afiati] demo mode is ON. Do not expose demo accounts publicly.');
@@ -57,5 +55,5 @@ async function shutdown(signal) {
 process.on('SIGINT', () => shutdown('SIGINT'));
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('unhandledRejection', (reason) => {
-  console.error('[afiati] unhandled rejection', reason);
+  console.error('[afiati] unhandled rejection');
 });
