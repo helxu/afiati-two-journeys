@@ -131,10 +131,10 @@ export function clinicDoctor(db, clinicId, doctorId, { lock = false } = {}) {
 }
 
 export function slotById(db, slotId, { lock = false } = {}) {
-  const select = `SELECT s.*, d.active AS "doctorActive", d.clinic_id AS "clinicId", c.status AS "clinicStatus"
+  const select = `SELECT s.*, d.active AS "doctorActive", d.clinic_id AS "clinicId", c.status AS "clinicStatus", c.user_id AS "providerUserId", u.status AS "providerUserStatus"
      FROM doctor_slots s
      JOIN doctors d ON d.id = s.doctor_id
-     JOIN clinics c ON c.id = d.clinic_id
+     JOIN clinics c ON c.id = d.clinic_id JOIN users u ON u.id = c.user_id
      WHERE s.id = ?`;
   if (!lock || typeof db.prepare === 'function') {
     return mapResult(statement(db, select).get(slotId), row => row || null);
@@ -144,6 +144,8 @@ export function slotById(db, slotId, { lock = false } = {}) {
   return (async () => {
     const scope = await statement(db, select).get(slotId);
     if (!scope) return null;
+    const account = await statement(db, 'SELECT id FROM users WHERE id = ? FOR NO KEY UPDATE').get(scope.providerUserId);
+    if (!account) return null;
     const clinic = await statement(db, 'SELECT id FROM clinics WHERE id = ? FOR NO KEY UPDATE').get(scope.clinicId);
     if (!clinic) return null;
     const doctor = await statement(db, 'SELECT id FROM doctors WHERE id = ? AND clinic_id = ? FOR NO KEY UPDATE')
@@ -187,16 +189,18 @@ export function nextPublicId(db, table, prefix, dateIso) {
 }
 
 export function offerById(db, offerId, { lock = false } = {}) {
-  const select = `SELECT o.*, p.status AS "pharmacyStatus", p.user_id AS "pharmacyUserId",
+  const select = `SELECT o.*, p.status AS "pharmacyStatus", p.user_id AS "pharmacyUserId", u.status AS "providerUserStatus",
       m.active AS "medicineActive", m.name AS "medicineName"
     FROM pharmacy_offers o JOIN pharmacies p ON p.id = o.pharmacy_id
-    JOIN medicines m ON m.id = o.medicine_id WHERE o.id = ?`;
+    JOIN medicines m ON m.id = o.medicine_id JOIN users u ON u.id = p.user_id WHERE o.id = ?`;
   if (!lock || typeof db.prepare === 'function') {
     return mapResult(statement(db, select).get(offerId), row => row || null);
   }
   return (async () => {
     const scope = await statement(db, select).get(offerId);
     if (!scope) return null;
+    const account = await statement(db, 'SELECT id FROM users WHERE id = ? FOR NO KEY UPDATE').get(scope.pharmacyUserId);
+    if (!account) return null;
     const pharmacy = await statement(db, 'SELECT id FROM pharmacies WHERE id = ? FOR NO KEY UPDATE').get(scope.pharmacy_id);
     if (!pharmacy) return null;
     const medicine = await statement(db, 'SELECT id FROM medicines WHERE id = ? FOR NO KEY UPDATE').get(scope.medicine_id);
@@ -267,6 +271,8 @@ export async function offersForMedicine(db, medicineId) {
      JOIN medicines m ON m.id = o.medicine_id
      WHERE o.medicine_id = ?
        AND p.status = 'verified'
+       AND m.active = 1
+       AND EXISTS (SELECT 1 FROM users u WHERE u.id = p.user_id AND u.status = 'active')
        AND o.status <> 'out_of_stock'
        AND o.quantity > 0
      ORDER BY o.price ASC, p.name ASC`,
@@ -293,7 +299,8 @@ export async function publicDoctorDetail(db, doctorId) {
        c.phone AS "clinicPhone"
      FROM doctors d
      JOIN clinics c ON c.id = d.clinic_id
-     WHERE d.id = ? AND d.active = 1 AND c.status = 'verified'`,
+     WHERE d.id = ? AND d.active = 1 AND c.status = 'verified'
+       AND EXISTS (SELECT 1 FROM users u WHERE u.id = c.user_id AND u.status = 'active')`,
   ).get(doctorId);
   if (!doctor) return null;
   return {

@@ -31,7 +31,7 @@ async function doctorList(db, { q, specialty, city }) {
        c.address AS "clinicAddress"
      FROM doctors d
      JOIN clinics c ON c.id = d.clinic_id
-     WHERE d.active = 1 AND c.status = 'verified'
+     WHERE d.active = 1 AND c.status = 'verified' AND EXISTS (SELECT 1 FROM users u WHERE u.id = c.user_id AND u.status = 'active')
      ORDER BY d.rating DESC, d.name ASC`,
   ).all();
 
@@ -62,19 +62,21 @@ export const publicRoutes = [
       const specialties = (await catalogStatement(db,
         `SELECT DISTINCT d.specialty
          FROM doctors d JOIN clinics c ON c.id = d.clinic_id
-         WHERE d.active = 1 AND c.status = 'verified'
+         WHERE d.active = 1 AND c.status = 'verified' AND EXISTS (SELECT 1 FROM users u WHERE u.id = c.user_id AND u.status = 'active')
          ORDER BY d.specialty`,
       ).all()).map((row) => row.specialty);
       const cities = (await catalogStatement(db,
         `SELECT DISTINCT c.city
          FROM doctors d JOIN clinics c ON c.id = d.clinic_id
-         WHERE d.active = 1 AND c.status = 'verified'
+         WHERE d.active = 1 AND c.status = 'verified' AND EXISTS (SELECT 1 FROM users u WHERE u.id = c.user_id AND u.status = 'active')
          ORDER BY c.city`,
       ).all()).map((row) => row.city);
       const pharmacyCities = (await catalogStatement(db,
         `SELECT DISTINCT p.city
          FROM pharmacy_offers o JOIN pharmacies p ON p.id = o.pharmacy_id
-         WHERE p.status = 'verified' AND o.status <> 'out_of_stock' AND o.quantity > 0
+         JOIN medicines m ON m.id = o.medicine_id
+         WHERE p.status = 'verified' AND m.active = 1 AND o.status <> 'out_of_stock' AND o.quantity > 0
+           AND EXISTS (SELECT 1 FROM users u WHERE u.id = p.user_id AND u.status = 'active')
          ORDER BY p.city`,
       ).all()).map((row) => row.city);
       const demo = config?.demoMode ?? true;

@@ -1,10 +1,11 @@
+import { adminRoutes } from '../src/routes/admin.js';
 import { pharmacyRoutes } from '../src/routes/pharmacy.js';
 import { clinicRoutes } from '../src/routes/clinic.js';
 import { patientRoutes } from '../src/routes/patient.js';
 import { expireReservations } from '../src/domain.js';
 import { authRoutes } from '../src/routes/auth.js';
 import { notificationRoutes } from '../src/routes/notifications.js';
-import { authenticate, hashToken, notify, requestContext } from '../src/security.js';
+import { authenticate, hashToken, notify, requestContext, createSession } from '../src/security.js';
 import { publicRoutes } from '../src/routes/public.js';
 // Requires an isolated loopback database named afiati_test (or afiati_test_*).
 // The API still uses SQLite; these are real PostgreSQL foundation tests.
@@ -307,11 +308,11 @@ test('PostgreSQL patient routes: concurrent bookings, idempotency, inventory and
   };
   const ids = {};
   const phone = n => '99' + n + String(suffix.replace(/[^0-9]/g,'')+'0000000000').slice(0,9);
-  const fixturePhones = [phone(1),phone(2),phone(3),phone(4),phone(5),phone(6)];
+  const fixturePhones = [phone(1),phone(2),phone(3),phone(4),phone(5),phone(6),phone(7),phone(8)];
   async function route(user, method, path, body={}, params={}) {
-    const item=[...patientRoutes,...clinicRoutes,...pharmacyRoutes].find(r=>r.method===method&&r.path===path);
+    const item=[...patientRoutes,...clinicRoutes,...pharmacyRoutes,...adminRoutes,...publicRoutes].find(r=>r.method===method&&r.path===path);
     assert.ok(item,path);
-    assert.ok(item.roles.includes(user.role));
+    if(item.roles && !item.roles.includes(user.role))return {status:403};
     const url = new URL('http://localhost'+path);
     if (method === 'GET') for (const [k,v] of Object.entries(body)) url.searchParams.set(k,String(v));
     let result;
@@ -330,7 +331,7 @@ test('PostgreSQL patient routes: concurrent bookings, idempotency, inventory and
       const id=async(sql,args)=>(await tx.query(sql,args)).rows[0].id;
       const user=async(n,role)=>id("INSERT INTO afiati.users(phone,name,password_hash,password_salt,role,created_at,updated_at) VALUES($1,'Synthetic test','synthetic','synthetic',$2,$3,$3) RETURNING id",[phone(n),role,now]);
       ids.a=await user(1,'patient');ids.b=await user(2,'patient');
-      ids.clinicUser=await user(3,'clinic');ids.pharmacyUser=await user(4,'pharmacy');ids.otherClinicUser=await user(5,'clinic');ids.otherPharmacyUser=await user(6,'pharmacy');
+      ids.clinicUser=await user(3,'clinic');ids.pharmacyUser=await user(4,'pharmacy');ids.otherClinicUser=await user(5,'clinic');ids.otherPharmacyUser=await user(6,'pharmacy');ids.admin=await user(7,'admin');ids.otherAdmin=await user(8,'admin');
       ids.clinic=await id("INSERT INTO afiati.clinics(user_id,name,city,area,address,phone,license_number,status,created_at,updated_at) VALUES($1,'Test clinic','Test','Test','Test','000',$2,'verified',$3,$3) RETURNING id",[ids.clinicUser,suffix+'-C',now]);
       ids.otherClinic=await id("INSERT INTO afiati.clinics(user_id,name,city,area,address,phone,license_number,status,created_at,updated_at) VALUES($1,'Other clinic','Test','Test','Test','000',$2,'verified',$3,$3) RETURNING id",[ids.otherClinicUser,suffix+'-OC',now]);
       ids.pharmacy=await id("INSERT INTO afiati.pharmacies(user_id,name,city,area,address,phone,license_number,status,created_at,updated_at) VALUES($1,'Test pharmacy','Test','Test','Test','000',$2,'verified',$3,$3) RETURNING id",[ids.pharmacyUser,suffix+'-P',now]);
@@ -518,6 +519,69 @@ test('PostgreSQL patient routes: concurrent bookings, idempotency, inventory and
     assert.equal(await quantity(),3);
     assert.equal((await callPharmacy('DELETE','/api/pharmacy/offers/:id',{}, {id:ids.offer})).status,200);
     assert.equal(await quantity(),0);
+    const admin={id:ids.admin,role:'admin',phone:phone(7)};
+    const otherAdmin={id:ids.otherAdmin,role:'admin',phone:phone(8)};
+    const callAdmin=(method,path,body={},params={})=>route(admin,method,path,body,params);
+    assert.equal((await route(a,'GET','/api/admin/stats')).status,403);
+    assert.equal((await callAdmin('GET','/api/admin/stats')).status,200);
+    const providers=await callAdmin('GET','/api/admin/providers',{type:'clinic'});
+    assert.ok(providers.body.data.some(r=>r.id===ids.clinic && r.providerType==='clinic'));
+    assert.equal((await callAdmin('GET','/api/admin/providers',{type:'constructor'})).status,400);
+    const providerPath='/api/admin/providers/:type/:id/';
+    const otherClinicParams={type:'clinic',id:ids.otherClinic};
+    await db.query("UPDATE afiati.clinics SET status='pending' WHERE id=$1",[ids.otherClinic]);
+    const verified=await callAdmin('POST',providerPath+'verify',{},otherClinicParams);
+    assert.equal(verified.body.data.status,'verified');
+    assert.equal(verified.body.data.verified_by,admin.id);
+    const notice=await db.query("SELECT type,title,data FROM afiati.notifications WHERE user_id=$1 AND type='provider_verified'",[ids.otherClinicUser]);
+    assert.equal(notice.rowCount,1);
+    assert.equal(JSON.parse(notice.rows[0].data).providerId,ids.otherClinic);
+    assert.equal((await callAdmin('POST',providerPath+'verify',{},otherClinicParams)).status,200);
+    assert.equal((await db.query("SELECT count(*)::int AS n FROM afiati.notifications WHERE user_id=$1 AND type='provider_verified'",[ids.otherClinicUser])).rows[0].n,1);
+    assert.equal((await callAdmin('POST',providerPath+'reject',{},otherClinicParams)).status,409);
+    assert.equal((await callAdmin('POST',providerPath+'verify',{}, {type:'constructor',id:ids.clinic})).status,400);
+    await db.query("UPDATE afiati.pharmacies SET status='pending' WHERE id=$1",[ids.otherPharmacy]);
+    const rejectedProvider=await callAdmin('POST',providerPath+'reject',{reason:'Missing documents'},{type:'pharmacy',id:ids.otherPharmacy});
+    assert.equal(rejectedProvider.body.data.status,'rejected');
+    assert.equal(rejectedProvider.body.data.rejection_reason,'Missing documents');
+    assert.equal((await callAdmin('POST',providerPath+'restore',{}, {type:'pharmacy',id:ids.otherPharmacy})).status,409);
+    const users=await callAdmin('GET','/api/admin/users',{role:'patient'});
+    assert.ok(users.body.data.some(r=>r.id===a.id && !Object.hasOwn(r,'password_hash')));
+    const bookings=await callAdmin('GET','/api/admin/bookings',{clinicId:ids.clinic});
+    assert.ok(bookings.body.data.some(r=>r.id===target));
+    const reservations=await callAdmin('GET','/api/admin/reservations',{pharmacyId:ids.pharmacy});
+    assert.ok(reservations.body.data.some(r=>r.id===orderId));
+    const audits=await callAdmin('GET','/api/admin/audit',{action:'provider_verify_clinic'});
+    assert.ok(audits.body.data.some(r=>r.actorUserId===admin.id && r.entityId===String(ids.otherClinic)));
+    const barcode='BAR-'+suffix;
+    const [med1,med2]=await Promise.all([
+      callAdmin('POST','/api/admin/medicines',{name:'Admin test medicine',generic:'Test generic',barcode,image:'test-image'}),
+      route(otherAdmin,'POST','/api/admin/medicines',{name:'Duplicate test',generic:'Test generic',barcode})
+    ]);
+    assert.deepEqual([med1.status,med2.status].sort(),[201,409]);
+    ids.adminMedicine=(med1.status===201?med1:med2).body.data.id;
+    assert.equal((await callAdmin('GET','/api/admin/medicines',{q:barcode})).body.total,1);
+    assert.equal((await callAdmin('PATCH','/api/admin/medicines/:id',{active:false},{id:ids.adminMedicine})).body.data.active,0);
+    assert.equal((await route(a,'GET','/api/public/medicines/:id',{}, {id:ids.adminMedicine})).status,404);
+    assert.equal((await callAdmin('POST','/api/admin/users/:id/suspend',{}, {id:otherAdmin.id})).status,409);
+    assert.equal((await callAdmin('POST','/api/admin/users/:id/reactivate',{}, {id:otherAdmin.id})).status,409);
+    const session=await createSession(runtime,ids.clinicUser,{ttlMs:60000,ip:'127.0.0.1',userAgent:'test'});
+    const request={headers:{authorization:'Bearer '+session.token}};
+    assert.ok(await authenticate(runtime,request));
+    assert.equal((await callAdmin('POST','/api/admin/users/:id/suspend',{reason:'Test suspend'},{id:ids.clinicUser})).status,200);
+    assert.equal(await authenticate(runtime,request),null);
+    assert.equal((await route(a,'GET','/api/public/doctors/:id',{}, {id:ids.doctor})).status,404);
+    assert.equal((await callAdmin('POST','/api/admin/users/:id/reactivate',{}, {id:ids.clinicUser})).status,200);
+    assert.equal(await authenticate(runtime,request),null);
+    assert.equal((await route(a,'GET','/api/public/doctors/:id',{}, {id:ids.doctor})).status,200);
+    const clinicParams={type:'clinic',id:ids.clinic};
+    assert.equal((await callAdmin('POST',providerPath+'suspend',{},clinicParams)).body.data.status,'suspended');
+    assert.equal((await route(a,'GET','/api/public/doctors/:id',{}, {id:ids.doctor})).status,404);
+    assert.equal((await callAdmin('POST',providerPath+'restore',{},clinicParams)).body.data.status,'verified');
+    assert.equal((await route(a,'GET','/api/public/doctors/:id',{}, {id:ids.doctor})).status,200);
+    assert.equal((await callAdmin('POST','/api/admin/users/:id/suspend',{}, {id:ids.pharmacyUser})).status,200);
+    assert.equal((await callAdmin('POST','/api/admin/users/:id/reactivate',{}, {id:ids.pharmacyUser})).status,200);
+
 
   } finally {
     try {
@@ -527,6 +591,7 @@ test('PostgreSQL patient routes: concurrent bookings, idempotency, inventory and
         await tx.query('DELETE FROM afiati.audit_logs WHERE actor_user_id IN (SELECT id FROM afiati.users WHERE phone=ANY($1::text[]))',[fixturePhones]);
         await tx.query('DELETE FROM afiati.users WHERE phone=ANY($1::text[])',[fixturePhones]);
         if(ids.medicine)await tx.query('DELETE FROM afiati.medicines WHERE id=$1',[ids.medicine]);
+        if(ids.adminMedicine)await tx.query('DELETE FROM afiati.medicines WHERE id=$1',[ids.adminMedicine]);
       });
     } finally {await db.close();}
   }

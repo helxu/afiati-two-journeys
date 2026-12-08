@@ -140,7 +140,7 @@ export const patientRoutes = [
         const slot = yield slotById(tx, slotId, { lock: true });
         assert(slot, 404, 'NOT_FOUND', 'الموعد غير موجود');
         assert(slot.status === 'open', 409, 'SLOT_UNAVAILABLE', 'هذا الموعد لم يعد متاحاً');
-        assert(slot.doctorActive === 1 && slot.clinicStatus === 'verified', 409, 'SLOT_UNAVAILABLE', 'الطبيب أو العيادة غير متاح');
+        assert(slot.doctorActive === 1 && slot.clinicStatus === 'verified' && slot.providerUserStatus === 'active', 409, 'SLOT_UNAVAILABLE', 'الطبيب أو العيادة غير متاح');
         assert(slot.slot_date >= todayIso(config.timezone), 409, 'SLOT_UNAVAILABLE', 'لا يمكن الحجز في تاريخ ماضٍ');
 
         const doctor = yield statement(tx,
@@ -298,7 +298,7 @@ export const patientRoutes = [
 
         const offer = yield offerById(tx, offerId, { lock: true });
         assert(offer, 404, 'NOT_FOUND', 'عرض الدواء غير موجود');
-        assert(offer.pharmacyStatus === 'verified', 409, 'PHARMACY_UNAVAILABLE', 'الصيدلية غير متاحة');
+        assert(offer.pharmacyStatus === 'verified' && offer.providerUserStatus === 'active', 409, 'PHARMACY_UNAVAILABLE', 'الصيدلية غير متاحة');
         assert(offer.medicineActive === 1, 409, 'MEDICINE_UNAVAILABLE', 'الدواء غير متاح');
         assert(offer.status !== 'out_of_stock' && offer.quantity >= quantity, 409, 'OUT_OF_STOCK', 'الكمية المطلوبة غير متوفرة');
 
